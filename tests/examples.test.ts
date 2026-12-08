@@ -62,6 +62,37 @@ describe("examples/http-faq", () => {
 	});
 });
 
+describe("witnessbox record", () => {
+	it("freezes a live target's answers into a file target", async () => {
+		const out = join(tmp("rec"), "answers.yaml");
+		const e = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+		const o = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+		let code: number;
+		try {
+			code = await main([
+				"record",
+				join(EXAMPLES, "http-faq"),
+				"--target",
+				"faq-next",
+				"--out",
+				out,
+				"--label",
+				"Next",
+			]);
+		} finally {
+			e.mockRestore();
+			o.mockRestore();
+		}
+		expect(code).toBe(0);
+		const saved = readFileSync(out, "utf8");
+		expect(saved).toContain("label: Next");
+		expect(saved).toContain("dvd-late-fee: DVDs are charged $1.00 per day late");
+		const { card } = await run([join(EXAMPLES, "http-faq"), "--target", "faq-bot", "--baseline", out]);
+		expect(card.targets.map((t) => t.name)).toEqual(["faq-bot", "baseline"]);
+		expect(card.totals["baseline"]).toMatchObject({ checks_passed: 4, checks_failed: 0 });
+	});
+});
+
 describe("examples/decision-engine", () => {
 	it("grades typed decisions with probability checks and reports calibration", async () => {
 		const { code, card, dir, out } = await run([join(EXAMPLES, "decision-engine")], {

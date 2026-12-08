@@ -5,6 +5,7 @@
  *   witnessbox run      score a suite of cases against one or more targets, write a scorecard, gate CI
  *   witnessbox probe    MCP-only schema probes: tools/list size, empty-args sweep, error shape
  *   witnessbox call     MCP-only: one tool call (or tools/list) with a saved transcript
+ *   witnessbox record   save one target's answers to a file (a reproducible baseline)
  *   witnessbox gate     re-gate a saved scorecard.json
  *   witnessbox validate parse a suite (config, targets, cases) and report problems
  *
@@ -14,6 +15,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { stringify as stringifyYaml } from "yaml";
 import { findConfig, loadCases, loadConfig, loadKnownFailures, SpecError, type SuiteConfig } from "./case.js";
 import { BlockedError, describeServer, McpSession } from "./client.js";
 import { evaluateGate, exitCodeFor } from "./gate.js";
@@ -22,8 +24,9 @@ import { judgeFromEnv } from "./graders/llm-judge.js";
 import { requestEnvNames } from "./http-request.js";
 import { renderProbeMarkdown, runProbes } from "./probes.js";
 import { makeRedactor, secretsFromEnv } from "./redact.js";
-import { assertNoLeaks, JUDGE_KEY_ENV, runEnvNames, runSecrets, runSuite } from "./runner.js";
+import { assertNoLeaks, JUDGE_KEY_ENV, preflight, runEnvNames, runSecrets, runSuite } from "./runner.js";
 import { renderMarkdown, upgradeScorecard, writeScorecard } from "./scorecard.js";
+import { startAll } from "./start.js";
 import { createTarget } from "./targets/index.js";
 import { Transcript } from "./transcript.js";
 import type { ServerSpec, TargetSpec } from "./types.js";
@@ -36,6 +39,7 @@ Usage:
   witnessbox run [suite-dir | witnessbox.yaml | case files/dirs...] [target] [options]
   witnessbox probe [suite-dir | witnessbox.yaml] [mcp server] [options]          (MCP only)
   witnessbox call [suite-dir] [mcp server] --transcript <dir> [--session <name>] (--list | --schema <tool> | <tool> [json-args])   (MCP only)
+  witnessbox record [suite-dir] (--target <name> | [target]) --out <answers.yaml> [--label <text>] [--model <text>]
   witnessbox gate <scorecard.json> [--known-failures <file>] [--min-pass-rate <0..1>]
   witnessbox validate <suite-dir | witnessbox.yaml | case files/dirs...>
 
@@ -198,13 +202,6 @@ function runTargets(v: Values, config: SuiteConfig | null): { specs: TargetSpec[
 		const name = gate ?? specs[0]?.name;
 		specs = specs.map((t) => (t.name === name && t.kind === "mcp" ? { ...t, server: withBearer(t.server, v) } : t));
 	}
-	if (v["baseline"]) {
-		const path = resolve(v["baseline"] as string);
-		const file: TargetSpec = { name: "baseline", kind: "file", path };
-		const i = specs.findIndex((t) => t.name === "baseline");
-		if (i >= 0) specs[i] = file;
-		else specs.push(file);
-	}
 	const only = listFlag(v, "target");
 	if (only) {
 		for (const n of only)
@@ -212,6 +209,13 @@ function runTargets(v: Values, config: SuiteConfig | null): { specs: TargetSpec[
 				throw new UsageError(`unknown target "${n}" (targets: ${specs.map((t) => t.name).join(", ") || "none"})`);
 		specs = specs.filter((t) => only.includes(t.name));
 		if (gate && !only.includes(gate)) gate = undefined;
+	}
+	if (v["baseline"]) {
+		const path = resolve(v["baseline"] as string);
+		const file: TargetSpec = { name: "baseline", kind: "file", path };
+		const i = specs.findIndex((t) => t.name === "baseline");
+		if (i >= 0) specs[i] = file;
+		else specs.push(file);
 	}
 	if (gate && !specs.some((t) => t.name === gate))
 		throw new UsageError(`--gate-target "${gate}" is not one of the targets`);
@@ -481,6 +485,74 @@ async function cmdCall(argv: string[]): Promise<number> {
 	}
 }
 
+/** Run one live target over the cases and save its answers as a file target (e.g. a frozen baseline). */
+async function cmdRecord(argv: string[]): Promise<number> {
+	const { values, positionals } = parseArgs({
+		args: argv,
+		allowPositionals: true,
+		options: {
+			...COMMON,
+			out: { type: "string" },
+			label: { type: "string" },
+			model: { type: "string" },
+		},
+	});
+	if (values.help) return help();
+	if (!values.out) throw new UsageError("record needs --out <answers.yaml>");
+	const { config, rest } = configFrom(positionals);
+	const casePaths = rest.length ? rest.map((p) => resolve(p)) : (config?.cases ?? []);
+	if (casePaths.length === 0) throw new UsageError("no cases: pass case files or a suite directory");
+	const cases = loadCases(casePaths);
+	const flag = targetFromFlags(values);
+	const wanted = listFlag(values, "target");
+	if (!flag && wanted?.length !== 1)
+		throw new UsageError("record needs exactly one --target <name> (or --stdio/--url/--command)");
+	const spec = flag ?? config?.targets.find((t) => t.name === wanted?.[0]);
+	if (!spec) throw new UsageError(`unknown target "${wanted?.[0]}"`);
+	if (spec.kind === "file") throw new UsageError("a file target is already recorded");
+	const target = createTarget(spec);
+	const env = process.env;
+	preflight([target], env);
+	const start = config?.start ?? [];
+	const redact = makeRedactor(secretsFromEnv(runEnvNames([target], start, config?.redactEnv ?? []), env));
+	const timeoutMs = numberFlag(values, "timeout");
+	const answers: Record<string, string> = {};
+	const failed: string[] = [];
+	const started = await startAll(start, env);
+	try {
+		for (const c of cases) {
+			const r = await target.runCase(c, { env, ...(timeoutMs ? { timeoutMs } : {}) });
+			const s = r.subject;
+			let text: string | null = null;
+			if (s?.kind === "product" && r.outcomes.every((o) => o.outcome.ok))
+				text = r.outcomes.map((o) => o.outcome.text).join("\n");
+			else if (s?.kind === "answer" && s.ok) text = s.text;
+			if (text === null) {
+				const why = r.error ?? (s?.kind === "answer" ? s.failure : undefined) ?? "a call failed";
+				failed.push(`${c.id}: ${why}`);
+				continue;
+			}
+			answers[c.id] = redact(text);
+			process.stderr.write(`  recorded ${c.id}\n`);
+		}
+	} finally {
+		await started.stop();
+	}
+	const today = new Date().toISOString().slice(0, 10);
+	const doc = {
+		label: values.label ?? spec.label ?? spec.name,
+		...(values.model ? { model: values.model } : {}),
+		recorded_at: today,
+		notes: `Recorded by witnessbox ${VERSION} from target ${spec.name} (${target.info().description}).`,
+		answers,
+	};
+	const out = resolve(values.out);
+	writeFileSync(out, redact(stringifyYaml(doc, { lineWidth: 0 })));
+	process.stdout.write(`Recorded ${Object.keys(answers).length} of ${cases.length} answer(s) to ${out}\n`);
+	for (const f of failed) process.stdout.write(`  not recorded: ${redact(f)}\n`);
+	return failed.length ? 1 : 0;
+}
+
 function cmdGate(argv: string[]): number {
 	const { values, positionals } = parseArgs({
 		args: argv,
@@ -550,6 +622,8 @@ export async function main(argv: string[]): Promise<number> {
 				return await cmdProbe(rest);
 			case "call":
 				return await cmdCall(rest);
+			case "record":
+				return await cmdRecord(rest);
 			case "gate":
 				return cmdGate(rest);
 			case "validate":
