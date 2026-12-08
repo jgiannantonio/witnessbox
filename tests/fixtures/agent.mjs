@@ -5,12 +5,18 @@
 //   --fail                             writes to stderr and exits 3
 //   --hang                             never answers
 //   --print-env NAME                   prints the value of an env var
+//   --split-utf8                       writes a multi-byte answer split mid-character across two writes
 const args = process.argv.slice(2);
 const flag = (f) => args.includes(f);
 if (flag("--hang")) setInterval(() => {}, 1000);
 else if (flag("--fail")) {
 	process.stderr.write("agent: something broke\n");
 	process.exit(3);
+} else if (flag("--split-utf8")) {
+	const bytes = Buffer.from("Late fee: €4.00 — see the desk.\n", "utf8");
+	const cut = bytes.indexOf(0xe2) + 1; // inside the 3-byte "€"
+	process.stdout.write(bytes.subarray(0, cut));
+	setTimeout(() => process.stdout.write(bytes.subarray(cut)), 50);
 } else if (flag("--print-env")) {
 	process.stdout.write(`env value: ${process.env[args[args.indexOf("--print-env") + 1]] ?? "(unset)"}\n`);
 } else {

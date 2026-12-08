@@ -48,11 +48,14 @@ export function execCommand(
 			timedOut = true;
 			child.kill("SIGKILL");
 		}, opts.timeoutMs);
-		child.stdout.on("data", (d: Buffer) => {
-			stdout += d.toString("utf8");
+		// Decode as streams, so a multi-byte character split across two chunks is not mangled.
+		child.stdout.setEncoding("utf8");
+		child.stderr.setEncoding("utf8");
+		child.stdout.on("data", (d: string) => {
+			stdout += d;
 		});
-		child.stderr.on("data", (d: Buffer) => {
-			stderr = (stderr + d.toString("utf8")).slice(-4000);
+		child.stderr.on("data", (d: string) => {
+			stderr = (stderr + d).slice(-4000);
 		});
 		child.on("error", (err) => {
 			spawnError = err.message;
