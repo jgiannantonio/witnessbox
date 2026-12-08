@@ -6,17 +6,18 @@
  *   FAIL   a product check fails that is not a known failure: a regression
  *   ERROR  the run cannot be judged (a case could not run, or nothing was graded)
  *
- * Only the product is gated. The baseline is there for comparison, not as a requirement.
+ * Only the gated target (the suite's `gate`, default the first target) is judged. Other targets
+ * are there for comparison, not as requirements.
  * Failures are keyed `<case id>/<check id>`.
  */
 import type { KnownFailure } from "./case.js";
-import type { Scorecard } from "./scorecard.js";
+import { gatedTarget, type Scorecard } from "./scorecard.js";
 
 export type Verdict = "PASS" | "FAIL" | "ERROR";
 
 export interface GateOptions {
 	knownFailures?: KnownFailure[];
-	/** 0..1 over graded product checks. When set without a known-failures list, it replaces the zero-failure rule. */
+	/** 0..1 over the gated target's graded checks. When set without a known-failures list, it replaces the zero-failure rule. */
 	minPassRate?: number;
 }
 
@@ -35,11 +36,13 @@ export interface GateResult {
 export function failingKeys(card: Scorecard): { failing: string[]; passing: string[]; graded: number } {
 	const failing: string[] = [];
 	const passing: string[] = [];
+	const target = gatedTarget(card);
 	for (const c of card.cases)
 		for (const ch of c.checks) {
 			const key = `${c.id}/${ch.id}`;
-			if (ch.product.status === "pass") passing.push(key);
-			else if (ch.product.status === "fail" || ch.product.status === "error") failing.push(key);
+			const r = ch.results[target];
+			if (r?.status === "pass") passing.push(key);
+			else if (r?.status === "fail" || r?.status === "error") failing.push(key);
 		}
 	return { failing, passing, graded: failing.length + passing.length };
 }
@@ -62,7 +65,7 @@ export function evaluateGate(card: Scorecard, opts: GateOptions = {}): GateResul
 			verdict: "ERROR",
 			reason: `${errored.length} case(s) could not be judged: ${errored.map((c) => `${c.id}${c.error ? ` (${c.error})` : ""}`).join("; ")}`,
 		};
-	if (graded === 0) return { ...base, verdict: "ERROR", reason: "no product check was graded" };
+	if (graded === 0) return { ...base, verdict: "ERROR", reason: `no check was graded for ${gatedTarget(card)}` };
 
 	const accepted = new Set((opts.knownFailures ?? []).map((k) => k.key));
 	const passingSet = new Set(passing);

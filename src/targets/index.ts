@@ -1,0 +1,29 @@
+import type { BaselineFile, TargetSpec } from "../types.js";
+import type { Target } from "./adapter.js";
+import { CommandTarget } from "./command.js";
+import { FileTarget } from "./file.js";
+import { HttpTarget } from "./http.js";
+import { McpTarget } from "./mcp.js";
+
+export * from "./adapter.js";
+export { CommandTarget, execCommand } from "./command.js";
+export { FileTarget } from "./file.js";
+export { HttpTarget } from "./http.js";
+export { McpTarget } from "./mcp.js";
+
+/** Build the adapter for a target spec. File targets load (and validate) their answer file here. */
+export function createTarget(
+	spec: TargetSpec,
+	opts: { answers?: BaselineFile; fetchImpl?: typeof fetch } = {},
+): Target {
+	switch (spec.kind) {
+		case "mcp":
+			return new McpTarget(spec);
+		case "http":
+			return new HttpTarget(spec, opts.fetchImpl);
+		case "command":
+			return new CommandTarget(spec);
+		case "file":
+			return new FileTarget(spec, opts.answers);
+	}
+}

@@ -1,18 +1,23 @@
 /**
  * Graders: one function that decides a single check against one subject.
  *
- * A subject is either the product (the tool responses a case's calls produced) or a baseline
- * (a plain text answer recorded from any model). Text graders apply to both; path graders read
- * structured JSON, so they apply to the product only and are reported as skipped (n/a) for a
- * baseline. The LLM judge runs only when a judge is supplied; otherwise it is skipped.
+ * A subject is what one target produced for a case:
+ *   product   the tool responses of an MCP target's scripted calls
+ *   answer    one answer from an http or command target: text, plus JSON when the answer is JSON
+ *   baseline  a recorded text answer (file targets)
+ * Text graders apply to every subject. Path graders (json_path, numeric with a path, probability)
+ * read JSON: they are n/a for a plain-text answer. The judges run only when supplied; otherwise
+ * their checks are skipped.
  */
 import type { CallOutcome } from "../client.js";
 import { queryJsonPath } from "../jsonpath.js";
-import type { CheckSpec, GradeResult, GraderSpec } from "../types.js";
+import type { CheckSpec, GradeResult, GraderSpec, ProbabilityPoint } from "../types.js";
+import type { HttpJudge } from "./http-judge.js";
 
 export type Subject =
 	| { kind: "product"; calls: Record<string, CallOutcome | undefined>; order: string[] }
-	| { kind: "baseline"; text: string };
+	| { kind: "baseline"; text: string }
+	| { kind: "answer"; text: string; json: unknown; ok: boolean; failure?: string };
 
 export interface JudgeInput {
 	task: string;
@@ -31,6 +36,7 @@ export type Judge = (input: JudgeInput) => Promise<JudgeVerdict>;
 export interface GradeContext {
 	task: string;
 	judge?: Judge | null;
+	httpJudge?: HttpJudge | null;
 }
 
 const pass = (detail: string): GradeResult => ({ status: "pass", detail });
@@ -161,6 +167,82 @@ function gradeNumericPath(g: Extract<GraderSpec, { type: "numeric" }>, doc: unkn
 		: fail(`${g.path} = ${n}, expected ${g.expected} ±${delta}`);
 }
 
+function asProbability(v: unknown): number | null {
+	const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : Number.NaN;
+	return Number.isFinite(n) && n >= 0 && n <= 1 ? n : null;
+}
+
+const fmtP = (p: number): string => String(Number(p.toFixed(3)));
+
+/** A yes/no probability, or the probability a label map gives the expected label. Adds calibration points. */
+export function gradeProbability(g: Extract<GraderSpec, { type: "probability" }>, doc: unknown): GradeResult {
+	if (doc === null || doc === undefined) return fail("response has no JSON");
+	const values = queryJsonPath(doc, g.path);
+	if (values.length === 0 || values[0] === undefined) return fail(`${g.path} matched nothing`);
+	const v = values[0];
+	const t = g.threshold ?? 0.5;
+	if (typeof g.expected === "boolean") {
+		const p = asProbability(v);
+		if (p === null) return fail(`${g.path} = ${short(v)}, not a probability between 0 and 1`);
+		const points: ProbabilityPoint[] = [{ p, outcome: g.expected ? 1 : 0 }];
+		const right = p >= t === g.expected;
+		const detail = `P = ${fmtP(p)} at threshold ${t}, expected ${g.expected}`;
+		return { status: right ? "pass" : "fail", detail, points };
+	}
+	if (typeof v !== "object" || v === null || Array.isArray(v))
+		return fail(`${g.path} = ${short(v)}, expected a map of label -> probability`);
+	const points: ProbabilityPoint[] = [];
+	for (const [label, raw] of Object.entries(v as Record<string, unknown>)) {
+		const p = asProbability(raw);
+		if (p === null) return fail(`${g.path}.${label} = ${short(raw)}, not a probability between 0 and 1`);
+		points.push({ p, outcome: label === g.expected ? 1 : 0 });
+	}
+	const own = (v as Record<string, unknown>)[g.expected];
+	if (own === undefined) {
+		points.push({ p: 0, outcome: 1 });
+		return {
+			status: "fail",
+			detail: `no probability for "${g.expected}" (labels: ${Object.keys(v).join(", ")})`,
+			points,
+		};
+	}
+	const p = asProbability(own) as number;
+	const top = Object.entries(v as Record<string, number>).sort((a, b) => Number(b[1]) - Number(a[1]))[0]?.[0];
+	return {
+		status: p >= t ? "pass" : "fail",
+		detail: `P(${g.expected}) = ${fmtP(p)} at threshold ${t}${top !== g.expected ? `; most likely: ${top}` : ""}`,
+		points,
+	};
+}
+
+const isPathGrader = (g: GraderSpec): boolean =>
+	g.type === "json_path" || g.type === "probability" || (g.type === "numeric" && g.path !== undefined);
+
+function gradeJson(g: GraderSpec, doc: unknown): GradeResult {
+	if (g.type === "json_path") return gradeJsonPath(g, doc);
+	if (g.type === "probability") return gradeProbability(g, doc);
+	return gradeNumericPath(g as Extract<GraderSpec, { type: "numeric" }>, doc);
+}
+
+async function gradeAnswer(
+	check: CheckSpec,
+	s: { text: string; json: unknown; ok: boolean; failure?: string; recorded: boolean },
+	ctx: GradeContext,
+): Promise<GradeResult> {
+	const g = check.grader;
+	if (!s.ok) return fail(s.failure ?? "the request failed");
+	if (g.type === "tool_ok") return s.recorded ? skip("n/a: a text answer has no tool call") : pass("request ok");
+	if (isPathGrader(g)) {
+		if (s.recorded) return skip("n/a: path graders read tool JSON, not a text answer");
+		if ("call" in g && g.call) return skip(`n/a: reads MCP call "${g.call}"; this target makes no tool calls`);
+		if (s.json === null || s.json === undefined) return skip("n/a: path graders read JSON; this answer is text");
+		return gradeJson(g, s.json);
+	}
+	if (g.type === "llm_judge") return judge(ctx, check, g.rubric, s.text);
+	if (g.type === "http_judge") return askHttpJudge(ctx, check, g, s.text);
+	return gradeText(g, s.text) ?? error(`grader ${g.type} has no text mode`);
+}
+
 function callsRead(g: GraderSpec, subject: Extract<Subject, { kind: "product" }>): string[] {
 	return "call" in g && g.call ? [g.call] : subject.order;
 }
@@ -175,13 +257,9 @@ function describeFailure(id: string, o: CallOutcome): string {
 export async function gradeCheck(check: CheckSpec, subject: Subject, ctx: GradeContext): Promise<GradeResult> {
 	const g = check.grader;
 	try {
-		if (subject.kind === "baseline") {
-			if (g.type === "json_path" || (g.type === "numeric" && g.path))
-				return skip("n/a: path graders read tool JSON, not a text answer");
-			if (g.type === "tool_ok") return skip("n/a: a text answer has no tool call");
-			if (g.type === "llm_judge") return judge(ctx, check, g.rubric, subject.text);
-			return gradeText(g, subject.text) ?? error(`grader ${g.type} has no text mode`);
-		}
+		if (subject.kind === "baseline")
+			return await gradeAnswer(check, { text: subject.text, json: null, ok: true, recorded: true }, ctx);
+		if (subject.kind === "answer") return await gradeAnswer(check, { ...subject, recorded: false }, ctx);
 
 		const ids = callsRead(g, subject);
 		for (const id of ids) {
@@ -196,14 +274,28 @@ export async function gradeCheck(check: CheckSpec, subject: Subject, ctx: GradeC
 		const failed = ids.find((id) => !(subject.calls[id] as CallOutcome).ok);
 		if (failed) return fail(describeFailure(failed, subject.calls[failed] as CallOutcome));
 
-		if (g.type === "json_path") return gradeJsonPath(g, (outcomes[0] as CallOutcome).json);
-		if (g.type === "numeric" && g.path) return gradeNumericPath(g, (outcomes[0] as CallOutcome).json);
+		if (isPathGrader(g)) return gradeJson(g, (outcomes[0] as CallOutcome).json);
 		const text = outcomes.map((o) => o.text).join("\n");
-		if (g.type === "llm_judge") return judge(ctx, check, g.rubric, text);
+		if (g.type === "llm_judge") return await judge(ctx, check, g.rubric, text);
+		if (g.type === "http_judge") return await askHttpJudge(ctx, check, g, text);
 		return gradeText(g, text) ?? error(`grader ${g.type} has no text mode`);
 	} catch (err) {
 		return error(`grader error: ${err instanceof Error ? err.message : String(err)}`);
 	}
+}
+
+async function askHttpJudge(
+	ctx: GradeContext,
+	check: CheckSpec,
+	g: Extract<GraderSpec, { type: "http_judge" }>,
+	answer: string,
+): Promise<GradeResult> {
+	if (!ctx.httpJudge) return skip("HTTP judge is off (run with --http-judge and an http_judge section in the config)");
+	const p = await ctx.httpJudge.ask({ task: ctx.task, fact: check.fact, question: g.question, answer });
+	const t = g.threshold ?? ctx.httpJudge.threshold;
+	const expected = g.expected ?? true;
+	const detail = `judge P(yes) = ${fmtP(p)} at threshold ${t}, expected ${expected ? "yes" : "no"}`;
+	return p >= t === expected ? pass(detail) : fail(detail);
 }
 
 async function judge(ctx: GradeContext, check: CheckSpec, rubric: string, answer: string): Promise<GradeResult> {

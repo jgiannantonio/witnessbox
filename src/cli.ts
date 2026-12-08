@@ -2,11 +2,11 @@
 /**
  * witnessbox CLI.
  *
- *   witnessbox run      score a suite of cases against a server (and a baseline), write a scorecard, gate CI
- *   witnessbox probe    schema-conformance probes: tools/list size, empty-args sweep, error shape
- *   witnessbox call     one MCP call (or tools/list) with a saved transcript
+ *   witnessbox run      score a suite of cases against one or more targets, write a scorecard, gate CI
+ *   witnessbox probe    MCP-only schema probes: tools/list size, empty-args sweep, error shape
+ *   witnessbox call     MCP-only: one tool call (or tools/list) with a saved transcript
  *   witnessbox gate     re-gate a saved scorecard.json
- *   witnessbox validate parse case files and report problems
+ *   witnessbox validate parse a suite (config, targets, cases) and report problems
  *
  * Exit codes: 0 pass, 1 fail (gate or probe), 2 usage or harness error, 3 blocked (no credential).
  */
@@ -14,54 +14,55 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import {
-	findConfig,
-	loadBaseline,
-	loadCases,
-	loadConfig,
-	loadKnownFailures,
-	SpecError,
-	type SuiteConfig,
-} from "./case.js";
+import { findConfig, loadCases, loadConfig, loadKnownFailures, SpecError, type SuiteConfig } from "./case.js";
 import { BlockedError, describeServer, McpSession } from "./client.js";
 import { evaluateGate, exitCodeFor } from "./gate.js";
+import { httpJudgeFromConfig } from "./graders/http-judge.js";
 import { judgeFromEnv } from "./graders/llm-judge.js";
+import { requestEnvNames } from "./http-request.js";
 import { renderProbeMarkdown, runProbes } from "./probes.js";
 import { makeRedactor, secretsFromEnv } from "./redact.js";
-import { assertNoLeaks, runSecrets, runSuite } from "./runner.js";
-import { renderMarkdown, type Scorecard, writeScorecard } from "./scorecard.js";
+import { assertNoLeaks, JUDGE_KEY_ENV, runEnvNames, runSecrets, runSuite } from "./runner.js";
+import { renderMarkdown, upgradeScorecard, writeScorecard } from "./scorecard.js";
+import { createTarget } from "./targets/index.js";
 import { Transcript } from "./transcript.js";
-import type { ServerSpec } from "./types.js";
+import type { ServerSpec, TargetSpec } from "./types.js";
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 
-const HELP = `witnessbox ${VERSION}: put your MCP server on the stand.
+const HELP = `witnessbox ${VERSION}: put your product on the stand.
 
 Usage:
-  witnessbox run [suite-dir | witnessbox.yaml | case files/dirs...] [server] [options]
-  witnessbox probe [suite-dir | witnessbox.yaml] [server] [options]
-  witnessbox call [suite-dir] [server] --transcript <dir> [--session <name>] (--list | --schema <tool> | <tool> [json-args])
+  witnessbox run [suite-dir | witnessbox.yaml | case files/dirs...] [target] [options]
+  witnessbox probe [suite-dir | witnessbox.yaml] [mcp server] [options]          (MCP only)
+  witnessbox call [suite-dir] [mcp server] --transcript <dir> [--session <name>] (--list | --schema <tool> | <tool> [json-args])   (MCP only)
   witnessbox gate <scorecard.json> [--known-failures <file>] [--min-pass-rate <0..1>]
-  witnessbox validate <case files/dirs... | suite-dir>
+  witnessbox validate <suite-dir | witnessbox.yaml | case files/dirs...>
 
-Server (overrides the suite config):
-  --stdio "<command args>"   spawn a local stdio server
-  --url <url>                Streamable HTTP endpoint
-  --bearer-env <NAME>        send Authorization: Bearer $NAME (the value is never printed or saved)
-  --header "K: V"            extra HTTP header (repeatable)
+Targets come from the suite's witnessbox.yaml (targets: mcp, http, command, file).
+A target flag replaces the suite's gated target for this run:
+  --stdio "<command args>"   an MCP server over stdio
+  --url <url>                an MCP server over Streamable HTTP
+  --bearer-env <NAME>        send Authorization: Bearer *** to the MCP server (the value is never printed or saved)
+  --header "K: V"            extra HTTP header for the MCP server (repeatable; values may use \${ENV})
+  --command "<command args>" any CLI or script: {{task}} in the args, or the task on stdin
   --timeout <ms>             per-request timeout (default 60000)
 
 run options:
-  --baseline <file>          score a recorded baseline answer file with the same checks
+  --target <a,b>             run only these targets (repeatable)
+  --gate-target <name>       the target the gate judges (default: the suite's gate, else the first)
+  --baseline <file>          add a recorded answer file as a target named "baseline"
   --known-failures <file>    accepted failures; only new failures fail the gate
   --min-pass-rate <0..1>     gate on pass rate instead of zero failures
   --max-source-age-days <n>  flag checks whose source is older than n days (default 90)
   --out <dir>                run directory (default .witnessbox/runs/<timestamp>)
   --judge                    enable llm_judge checks (needs WITNESSBOX_JUDGE_API_KEY and WITNESSBOX_JUDGE_MODEL)
+  --http-judge               enable http_judge checks (needs http_judge in witnessbox.yaml)
   --report-only              always exit 0 unless the harness itself fails
   --json                     print scorecard JSON instead of markdown
 
 probe options:
+  --target <name>            which MCP target of the suite to probe
   --skip <a,b>               tools not to call
   --include-destructive      also call tools annotated destructiveHint: true
   --max-bytes <n>            tools/list byte budget
@@ -69,7 +70,7 @@ probe options:
   --out <dir>                where probe.json, probe.md and the transcript go
   --json                     print the report JSON instead of markdown
 
-Exit codes: 0 pass, 1 fail, 2 usage or harness error, 3 blocked (missing credential).
+Exit codes: 0 pass, 1 fail, 2 usage or harness error, 3 blocked (missing or rejected credential).
 `;
 
 class UsageError extends Error {}
@@ -101,6 +102,8 @@ export function splitCommand(line: string): string[] {
 const COMMON = {
 	stdio: { type: "string" },
 	url: { type: "string" },
+	command: { type: "string" },
+	target: { type: "string", multiple: true },
 	"bearer-env": { type: "string" },
 	header: { type: "string", multiple: true },
 	timeout: { type: "string" },
@@ -117,10 +120,9 @@ function numberFlag(v: Values, name: string): number | undefined {
 	return n;
 }
 
-function serverFromFlags(v: Values, config: SuiteConfig | null): ServerSpec {
+function mcpFromFlags(v: Values): ServerSpec | null {
 	const stdio = v["stdio"] as string | undefined;
 	const url = v["url"] as string | undefined;
-	if (stdio && url) throw new UsageError("use --stdio or --url, not both");
 	if (stdio) {
 		const [command, ...args] = splitCommand(stdio);
 		if (!command) throw new UsageError("--stdio needs a command");
@@ -141,12 +143,99 @@ function serverFromFlags(v: Values, config: SuiteConfig | null): ServerSpec {
 			...(Object.keys(headers).length ? { headers } : {}),
 		};
 	}
-	if (config?.server) {
-		const s = config.server;
-		if (s.kind === "http" && v["bearer-env"]) return { ...s, bearerEnv: v["bearer-env"] as string };
-		return s;
+	return null;
+}
+
+/** The target given by --stdio, --url or --command, if any. */
+function targetFromFlags(v: Values): TargetSpec | null {
+	const given = ["stdio", "url", "command"].filter((k) => v[k] !== undefined);
+	if (given.length > 1)
+		throw new UsageError(`use one of --stdio, --url, --command (got ${given.map((g) => `--${g}`).join(", ")})`);
+	const server = mcpFromFlags(v);
+	if (server) return { name: "product", kind: "mcp", server };
+	const command = v["command"] as string | undefined;
+	if (command === undefined) return null;
+	const argv = splitCommand(command);
+	if (!argv[0]) throw new UsageError("--command needs a command");
+	const usesPlaceholder = argv.some((a) => a.includes("{{"));
+	return {
+		name: "product",
+		kind: "command",
+		argv,
+		...(usesPlaceholder ? {} : { stdin: "{{task}}" }),
+		cwd: process.cwd(),
+	};
+}
+
+function listFlag(v: Values, name: string): string[] | undefined {
+	const raw = v[name] as string[] | undefined;
+	if (!raw) return undefined;
+	return raw
+		.flatMap((x) => x.split(","))
+		.map((x) => x.trim())
+		.filter(Boolean);
+}
+
+function withBearer(server: ServerSpec, v: Values): ServerSpec {
+	const bearer = v["bearer-env"] as string | undefined;
+	return server.kind === "http" && bearer ? { ...server, bearerEnv: bearer } : server;
+}
+
+/** The targets of a run: the suite's, with flag overrides applied. */
+function runTargets(v: Values, config: SuiteConfig | null): { specs: TargetSpec[]; gate?: string } {
+	let specs = [...(config?.targets ?? [])];
+	let gate = (v["gate-target"] as string | undefined) ?? config?.gate;
+	const flag = targetFromFlags(v);
+	if (flag) {
+		const name = gate ?? specs[0]?.name;
+		const i = specs.findIndex((t) => t.name === name);
+		if (i >= 0 && specs[i]?.kind !== "file") specs[i] = { ...flag, name: specs[i]?.name as string };
+		else {
+			specs.unshift(flag);
+			gate = flag.name;
+		}
+	} else if (v["bearer-env"]) {
+		const name = gate ?? specs[0]?.name;
+		specs = specs.map((t) => (t.name === name && t.kind === "mcp" ? { ...t, server: withBearer(t.server, v) } : t));
 	}
-	throw new UsageError("no server: pass --stdio or --url, or point at a suite with a server in witnessbox.yaml");
+	if (v["baseline"]) {
+		const path = resolve(v["baseline"] as string);
+		const file: TargetSpec = { name: "baseline", kind: "file", path };
+		const i = specs.findIndex((t) => t.name === "baseline");
+		if (i >= 0) specs[i] = file;
+		else specs.push(file);
+	}
+	const only = listFlag(v, "target");
+	if (only) {
+		for (const n of only)
+			if (!specs.some((t) => t.name === n))
+				throw new UsageError(`unknown target "${n}" (targets: ${specs.map((t) => t.name).join(", ") || "none"})`);
+		specs = specs.filter((t) => only.includes(t.name));
+		if (gate && !only.includes(gate)) gate = undefined;
+	}
+	if (gate && !specs.some((t) => t.name === gate))
+		throw new UsageError(`--gate-target "${gate}" is not one of the targets`);
+	if (specs.length === 0)
+		throw new UsageError(
+			"no server or other target: pass --stdio, --url or --command, or point at a suite whose witnessbox.yaml has targets",
+		);
+	return { specs, ...(gate ? { gate } : {}) };
+}
+
+/** The MCP server for probe and call: a flag, else the suite's chosen, gated or first MCP target. */
+function mcpServerFor(v: Values, config: SuiteConfig | null): ServerSpec {
+	const flag = mcpFromFlags(v);
+	if (flag) return flag;
+	const mcp = (config?.targets ?? []).filter((t): t is Extract<TargetSpec, { kind: "mcp" }> => t.kind === "mcp");
+	const wanted = listFlag(v, "target")?.[0];
+	const pick = wanted ? mcp.find((t) => t.name === wanted) : (mcp.find((t) => t.name === config?.gate) ?? mcp[0]);
+	if (wanted && !pick)
+		throw new UsageError(`"${wanted}" is not an MCP target of this suite (probe and call are MCP-only)`);
+	if (!pick)
+		throw new UsageError(
+			"no server: probe and call work on MCP servers only; pass --stdio or --url, or a suite with an mcp target",
+		);
+	return withBearer(pick.server, v);
 }
 
 /** A suite config from the first positional (or the current directory), when there is one. */
@@ -169,11 +258,13 @@ async function cmdRun(argv: string[]): Promise<number> {
 		options: {
 			...COMMON,
 			baseline: { type: "string" },
+			"gate-target": { type: "string" },
 			"known-failures": { type: "string" },
 			"min-pass-rate": { type: "string" },
 			"max-source-age-days": { type: "string" },
 			out: { type: "string" },
 			judge: { type: "boolean" },
+			"http-judge": { type: "boolean" },
 			"report-only": { type: "boolean" },
 			json: { type: "boolean" },
 		},
@@ -183,9 +274,8 @@ async function cmdRun(argv: string[]): Promise<number> {
 	const casePaths = rest.length ? rest.map((p) => resolve(p)) : (config?.cases ?? []);
 	if (casePaths.length === 0) throw new UsageError("no cases: pass case files or a suite directory");
 	const cases = loadCases(casePaths);
-	const server = serverFromFlags(values, config);
-	const baselinePath = values.baseline ? resolve(values.baseline) : config?.baseline;
-	const baseline = baselinePath ? loadBaseline(baselinePath) : undefined;
+	const { specs, gate } = runTargets(values, config);
+	const targets = specs.map((t) => createTarget(t));
 	const knownPath = values["known-failures"] ? resolve(values["known-failures"]) : config?.knownFailures;
 	const knownFailures = knownPath ? loadKnownFailures(knownPath) : undefined;
 	const minPassRate = numberFlag(values, "min-pass-rate");
@@ -194,26 +284,40 @@ async function cmdRun(argv: string[]): Promise<number> {
 	const maxAge = numberFlag(values, "max-source-age-days") ?? config?.maxSourceAgeDays;
 	const timeoutMs = numberFlag(values, "timeout");
 	const judge = judgeFromEnv(values.judge === true);
+	const httpJudge = httpJudgeFromConfig(values["http-judge"] === true, config?.httpJudge);
 	const outDir = resolve(values.out ?? timestampDir());
+	const redactEnv = [
+		...(config?.redactEnv ?? []),
+		...(httpJudge && config?.httpJudge ? requestEnvNames(config.httpJudge.request) : []),
+	];
+	const start = config?.start ?? [];
 
 	const card = await runSuite({
 		suite: config?.name ?? "cases",
 		cases,
-		server,
+		targets,
+		...(gate ? { gate } : {}),
 		outDir,
-		...(baseline ? { baseline } : {}),
+		start,
 		judge,
+		httpJudge,
+		redactEnv,
 		...(maxAge !== undefined ? { maxSourceAgeDays: maxAge } : {}),
 		...(timeoutMs !== undefined ? { timeoutMs } : {}),
 		onCase: (c) => {
-			if (!values.json) process.stderr.write(`  ${c.status.padEnd(5)} ${c.id}\n`);
+			if (values.json) return;
+			const others = Object.entries(c.targets)
+				.slice(1)
+				.map(([n, r]) => `${n}=${r.status}`)
+				.join(" ");
+			process.stderr.write(`  ${c.status.padEnd(5)} ${c.id}${others && targets.length > 1 ? `  (${others})` : ""}\n`);
 		},
 	});
 	card.gate = evaluateGate(card, {
 		...(knownFailures ? { knownFailures } : {}),
 		...(minPassRate !== undefined ? { minPassRate } : {}),
 	});
-	const secrets = runSecrets(server);
+	const secrets = secretsFromEnv(runEnvNames(targets, start, [...redactEnv, JUDGE_KEY_ENV]));
 	const redact = makeRedactor(secrets);
 	const files = writeScorecard(card, outDir, redact);
 	assertNoLeaks(outDir, secrets);
@@ -243,8 +347,8 @@ async function cmdProbe(argv: string[]): Promise<number> {
 	});
 	if (values.help) return help();
 	const { config } = configFrom(positionals);
-	const server = serverFromFlags(values, config);
-	const secrets = runSecrets(server);
+	const server = mcpServerFor(values, config);
+	const secrets = runSecrets(server, config?.redactEnv);
 	const redact = makeRedactor(secrets);
 	const outDir = resolve(values.out ?? timestampDir());
 	const transcript = new Transcript(outDir, redact, "probe");
@@ -307,7 +411,7 @@ async function cmdCall(argv: string[]): Promise<number> {
 			throw new UsageError(`args must be a JSON object: ${err instanceof Error ? err.message : String(err)}`);
 		}
 	}
-	const server = serverFromFlags(values, config);
+	const server = mcpServerFor(values, config);
 	const dir = resolve(values.transcript);
 	mkdirSync(dir, { recursive: true });
 	const sessionName = values.session ?? "default";
@@ -316,7 +420,7 @@ async function cmdCall(argv: string[]): Promise<number> {
 		server.kind === "http" && existsSync(sessionFile)
 			? ((JSON.parse(readFileSync(sessionFile, "utf8")) as { mcp_session_id?: string }).mcp_session_id ?? undefined)
 			: undefined;
-	const redact = makeRedactor(runSecrets(server));
+	const redact = makeRedactor(runSecrets(server, config?.redactEnv));
 	const transcript = new Transcript(dir, redact, sessionName);
 	const timeoutMs = numberFlag(values, "timeout");
 	const session = await McpSession.open(server, {
@@ -390,9 +494,12 @@ function cmdGate(argv: string[]): number {
 	if (values.help) return help();
 	const file = positionals[0];
 	if (!file) throw new UsageError("gate needs a scorecard.json path");
-	const card = JSON.parse(readFileSync(file, "utf8")) as Scorecard;
-	if (card.generator !== "witnessbox" || card.version !== 1)
-		throw new SpecError(`${file}: not a witnessbox v1 scorecard`);
+	let card: ReturnType<typeof upgradeScorecard>;
+	try {
+		card = upgradeScorecard(JSON.parse(readFileSync(file, "utf8")));
+	} catch (err) {
+		throw new SpecError(`${file}: ${err instanceof Error ? err.message : String(err)}`);
+	}
 	const minPassRate = numberFlag(values, "min-pass-rate");
 	const knownFailures = values["known-failures"] ? loadKnownFailures(values["known-failures"]) : undefined;
 	const g = evaluateGate(card, {
@@ -418,10 +525,13 @@ function cmdValidate(argv: string[]): number {
 	const paths = rest.length ? rest : (config?.cases ?? []);
 	if (paths.length === 0) throw new UsageError("validate needs case files or a suite directory");
 	const cases = loadCases(paths);
-	if (config?.baseline) loadBaseline(config.baseline);
+	for (const t of config?.targets ?? []) createTarget(t);
 	if (config?.knownFailures) loadKnownFailures(config.knownFailures);
 	const checks = cases.reduce((n, c) => n + c.checks.length, 0);
-	process.stdout.write(`OK: ${cases.length} case(s), ${checks} check(s)\n`);
+	const targets = config?.targets.length
+		? `, ${config.targets.length} target(s): ${config.targets.map((t) => `${t.name} (${t.kind})`).join(", ")}`
+		: "";
+	process.stdout.write(`OK: ${cases.length} case(s), ${checks} check(s)${targets}\n`);
 	return 0;
 }
 
@@ -458,7 +568,7 @@ export async function main(argv: string[]): Promise<number> {
 		}
 	} catch (err) {
 		const message = err instanceof Error ? err.message : String(err);
-		const redacted = makeRedactor(secretsFromEnv(["WITNESSBOX_JUDGE_API_KEY"]))(message);
+		const redacted = makeRedactor(secretsFromEnv([JUDGE_KEY_ENV]))(message);
 		if (err instanceof BlockedError) {
 			process.stderr.write(`witnessbox: BLOCKED: ${redacted}\n`);
 			return 3;

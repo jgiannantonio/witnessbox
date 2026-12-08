@@ -35,7 +35,26 @@ export type GraderSpec =
 			call?: string;
 	  }
 	| { type: "tool_ok"; call?: string }
-	| { type: "llm_judge"; rubric: string; call?: string };
+	| {
+			type: "probability";
+			/** JSON path to a probability (0..1) or to a map of label -> probability. */
+			path: string;
+			/** true/false for a single probability; the correct label for a map. */
+			expected: boolean | string;
+			/** Decision threshold for pass/fail and accuracy (default 0.5). */
+			threshold?: number;
+			call?: string;
+	  }
+	| { type: "llm_judge"; rubric: string; call?: string }
+	| {
+			type: "http_judge";
+			/** A yes/no question about the answer, sent to the configured HTTP classifier. */
+			question: string;
+			/** Pass when P(yes) >= threshold (expected true, the default) or below it (expected false). */
+			expected?: boolean;
+			threshold?: number;
+			call?: string;
+	  };
 
 export type GraderType = GraderSpec["type"];
 
@@ -53,12 +72,17 @@ export interface CallSpec {
 	args: Record<string, unknown>;
 }
 
+export type VarValue = string | number | boolean;
+
 export interface CaseSpec {
 	id: string;
 	title: string;
-	/** The user's task, as a real user would phrase it. Also the prompt for a baseline model. */
+	/** The user's task, as a real user would phrase it. The input for http and command targets ({{task}}). */
 	task: string;
+	/** Scripted MCP tool calls. Only MCP targets read them; empty for cases that only run against other targets. */
 	calls: CallSpec[];
+	/** Named values for request and command templates ({{vars.name}}). */
+	vars?: Record<string, VarValue>;
 	checks: CheckSpec[];
 	tags?: string[];
 	/** File the case was loaded from (set by the loader). */
@@ -83,9 +107,78 @@ export type ServerSpec =
 
 export type GradeStatus = "pass" | "fail" | "skipped" | "error";
 
+/** One probabilistic prediction and what actually happened (1) or did not (0). */
+export interface ProbabilityPoint {
+	p: number;
+	outcome: 0 | 1;
+}
+
 export interface GradeResult {
 	status: GradeStatus;
 	detail: string;
+	/** probability checks only: the points this check adds to the calibration metrics. */
+	points?: ProbabilityPoint[];
+}
+
+/** A template-built HTTP request: used by the http target and the http_judge grader. */
+export interface HttpRequestSpec {
+	url: string;
+	method: string;
+	/** Values may reference env vars as ${NAME}; they are read at run time and redacted. */
+	headers: Record<string, string>;
+	/** An object (sent as JSON, placeholders filled in string values) or a string template. */
+	body?: unknown;
+	timeoutMs?: number;
+}
+
+export type TargetKind = "mcp" | "http" | "command" | "file";
+
+interface TargetBase {
+	/** Unique within the suite; the scorecard column name. */
+	name: string;
+	/** Optional display label, e.g. "Frontier model, recorded 2026-12-07". */
+	label?: string;
+}
+
+export type TargetSpec =
+	| (TargetBase & { kind: "mcp"; server: ServerSpec })
+	| (TargetBase & {
+			kind: "http";
+			request: HttpRequestSpec;
+			/** JSON path into the response body that holds the answer; default: the whole body. */
+			extract?: string;
+	  })
+	| (TargetBase & {
+			kind: "command";
+			/** Argument vector, no shell. Placeholders ({{task}}, {{vars.x}}) are filled per case. */
+			argv: string[];
+			/** Text written to stdin (placeholders filled). */
+			stdin?: string;
+			cwd: string;
+			/** Extra env for the command; values may reference ${NAME} (read at run time and redacted). */
+			env?: Record<string, string>;
+			timeoutMs?: number;
+			/** Parse stdout as JSON and read the answer at this path; default: all of stdout. */
+			extract?: string;
+	  })
+	| (TargetBase & { kind: "file"; path: string });
+
+/** A process the suite needs running during the run, e.g. a local server under test. */
+export interface StartSpec {
+	argv: string[];
+	cwd: string;
+	env?: Record<string, string>;
+	/** URL polled until it answers (any HTTP status) before cases run. */
+	waitFor?: string;
+	timeoutMs?: number;
+}
+
+/** The http_judge grader's classifier endpoint. */
+export interface HttpJudgeSpec {
+	request: HttpRequestSpec;
+	/** JSON path to P(yes) in the classifier's response. */
+	probability: string;
+	threshold?: number;
 }
 
 export interface BaselineFile {

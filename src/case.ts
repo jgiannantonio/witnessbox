@@ -8,7 +8,21 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { parseJsonPath } from "./jsonpath.js";
-import type { BaselineFile, CallSpec, CaseSpec, CheckSpec, GraderSpec, ServerSpec, SourceRef } from "./types.js";
+import { checkPlaceholders } from "./template.js";
+import type {
+	BaselineFile,
+	CallSpec,
+	CaseSpec,
+	CheckSpec,
+	GraderSpec,
+	HttpJudgeSpec,
+	HttpRequestSpec,
+	ServerSpec,
+	SourceRef,
+	StartSpec,
+	TargetSpec,
+	VarValue,
+} from "./types.js";
 
 export class SpecError extends Error {
 	constructor(message: string) {
@@ -104,8 +118,16 @@ export const GRADER_TYPES = [
 	"json_path",
 	"numeric",
 	"tool_ok",
+	"probability",
 	"llm_judge",
+	"http_judge",
 ] as const;
+
+function threshold(raw: Obj, where: string): number | undefined {
+	const t = num(raw, "threshold", where, false);
+	if (t !== undefined && (t < 0 || t > 1)) throw new SpecError(`${where}: threshold must be between 0 and 1`);
+	return t;
+}
 
 export function parseGrader(raw: unknown, where: string): GraderSpec {
 	if (!isObj(raw)) throw new SpecError(`${where}: "grader" must be an object with a type`);
@@ -178,8 +200,29 @@ export function parseGrader(raw: unknown, where: string): GraderSpec {
 		}
 		case "tool_ok":
 			return { type, ...withCall };
+		case "probability": {
+			const path = str(raw, "path", where) as string;
+			checkPath(path, where);
+			const expected = raw["expected"];
+			if (typeof expected !== "boolean" && (typeof expected !== "string" || expected === ""))
+				throw new SpecError(`${where}: probability needs expected: true, false, or the expected label`);
+			const t = threshold(raw, where);
+			return { type, path, expected, ...(t !== undefined ? { threshold: t } : {}), ...withCall };
+		}
 		case "llm_judge":
 			return { type, rubric: str(raw, "rubric", where) as string, ...withCall };
+		case "http_judge": {
+			const question = str(raw, "question", where) as string;
+			const expected = optBool(raw, "expected", where);
+			const t = threshold(raw, where);
+			return {
+				type,
+				question,
+				...(expected !== undefined ? { expected } : {}),
+				...(t !== undefined ? { threshold: t } : {}),
+				...withCall,
+			};
+		}
 		default:
 			throw new SpecError(
 				`${where}: unknown grader type ${JSON.stringify(type)} (expected one of ${GRADER_TYPES.join(", ")})`,
@@ -206,7 +249,9 @@ function parseCheck(raw: unknown, where: string, callIds: Set<string>): CheckSpe
 	const grader = parseGrader(raw["grader"], `${at}.grader`);
 	if ("call" in grader && grader.call && !callIds.has(grader.call))
 		throw new SpecError(`${at}.grader: call "${grader.call}" is not one of this case's calls`);
-	if ((grader.type === "json_path" || (grader.type === "numeric" && grader.path)) && callIds.size > 1 && !grader.call)
+	const isPath =
+		grader.type === "json_path" || grader.type === "probability" || (grader.type === "numeric" && grader.path);
+	if (isPath && callIds.size > 1 && !grader.call)
 		throw new SpecError(`${at}.grader: a path grader must name its call when the case makes several calls`);
 	return { id, fact, source, grader };
 }
@@ -219,9 +264,8 @@ export function parseCase(raw: unknown, file = "<case>"): CaseSpec {
 	const where = `${file} (case ${id})`;
 	const title = str(raw, "title", where) as string;
 	const task = str(raw, "task", where) as string;
-	const rawCalls = raw["calls"];
-	if (!Array.isArray(rawCalls) || rawCalls.length === 0)
-		throw new SpecError(`${where}: "calls" must be a non-empty list`);
+	const rawCalls = raw["calls"] ?? [];
+	if (!Array.isArray(rawCalls)) throw new SpecError(`${where}: "calls" must be a list`);
 	const calls = rawCalls.map((c, i) => parseCall(c, `${where}.calls[${i}]`));
 	const callIds = new Set<string>();
 	for (const c of calls) {
@@ -240,7 +284,27 @@ export function parseCase(raw: unknown, file = "<case>"): CaseSpec {
 	const tags = raw["tags"];
 	if (tags !== undefined && (!Array.isArray(tags) || tags.some((t) => typeof t !== "string")))
 		throw new SpecError(`${where}: tags must be a list of strings`);
-	return { id, title, task, calls, checks, ...(tags ? { tags: tags as string[] } : {}), file };
+	const vars = raw["vars"];
+	if (vars !== undefined) {
+		if (!isObj(vars)) throw new SpecError(`${where}: vars must be a mapping of name -> value`);
+		for (const [k, v] of Object.entries(vars)) {
+			if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(k)) throw new SpecError(`${where}: var name "${k}" has invalid characters`);
+			const dv = dateString(v);
+			if (typeof dv !== "string" && typeof dv !== "number" && typeof dv !== "boolean")
+				throw new SpecError(`${where}: var "${k}" must be a string, number or boolean`);
+			vars[k] = dv;
+		}
+	}
+	return {
+		id,
+		title,
+		task,
+		calls,
+		checks,
+		...(tags ? { tags: tags as string[] } : {}),
+		...(vars ? { vars: vars as Record<string, VarValue> } : {}),
+		file,
+	};
 }
 
 /** Expand files and directories into case files (sorted, non-recursive into hidden dirs). */
@@ -331,8 +395,19 @@ export interface SuiteConfig {
 	name: string;
 	/** Directory the config lives in; relative paths resolve against it. */
 	dir: string;
+	/** What gets put on the stand, in scorecard column order. */
+	targets: TargetSpec[];
+	/** The target the CI gate judges (default: the first). */
+	gate?: string;
+	/** Processes started before the run and stopped after it. */
+	start: StartSpec[];
+	httpJudge?: HttpJudgeSpec;
+	/** Extra env var names whose values are redacted from every output. */
+	redactEnv?: string[];
+	/** Shorthand form: the MCP server (also present in targets as "product"). */
 	server?: ServerSpec;
 	cases: string[];
+	/** Shorthand form: the baseline file (also present in targets as "baseline"). */
 	baseline?: string;
 	knownFailures?: string;
 	maxSourceAgeDays?: number;
@@ -392,6 +467,139 @@ export function parseServer(raw: unknown, where: string, baseDir: string): Serve
 	throw new SpecError(`${where}: server must have either stdio or http`);
 }
 
+function strMap(v: unknown, where: string): Record<string, string> | undefined {
+	if (v === undefined) return undefined;
+	if (!isObj(v)) throw new SpecError(`${where} must be a mapping`);
+	return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x)]));
+}
+
+function strList(v: unknown, where: string): string[] {
+	if (!Array.isArray(v) || v.length === 0 || v.some((a) => typeof a !== "string" || a === ""))
+		throw new SpecError(`${where} must be a non-empty list of strings`);
+	return v as string[];
+}
+
+function wrap<T>(where: string, fn: () => T): T {
+	try {
+		return fn();
+	} catch (err) {
+		if (err instanceof SpecError) throw err;
+		throw new SpecError(`${where}: ${msg(err)}`);
+	}
+}
+
+const CASE_PLACEHOLDERS = ["task", "id", "title", "vars"];
+
+export function parseHttpRequest(raw: Obj, where: string, placeholders: readonly string[]): HttpRequestSpec {
+	const url = str(raw, "url", where) as string;
+	if (!/^https?:\/\//.test(url)) throw new SpecError(`${where}: url must start with http(s)://`);
+	const body = raw["body"];
+	const method = (str(raw, "method", where, false) ?? (body !== undefined ? "POST" : "GET")).toUpperCase();
+	if (body !== undefined && (method === "GET" || method === "HEAD"))
+		throw new SpecError(`${where}: a ${method} request cannot have a body`);
+	const headers = strMap(raw["headers"], `${where}.headers`) ?? {};
+	for (const [k, v] of Object.entries(headers))
+		if (/\{\{/.test(v))
+			throw new SpecError(`${where}.headers.${k}: placeholders are not allowed in headers (use \${ENV})`);
+	if (typeof body === "string" && /\$\{[A-Za-z_]/.test(body))
+		throw new SpecError(`${where}.body: \${ENV} references are only allowed in url and headers`);
+	if (body !== undefined && typeof body !== "string" && !isObj(body) && !Array.isArray(body))
+		throw new SpecError(`${where}.body must be a mapping, a list or a string`);
+	wrap(where, () => checkPlaceholders([url, body], placeholders, where));
+	const timeoutMs = num(raw, "timeout_ms", where, false);
+	return {
+		url,
+		method,
+		headers,
+		...(body !== undefined ? { body } : {}),
+		...(timeoutMs !== undefined ? { timeoutMs } : {}),
+	};
+}
+
+const TARGET_KINDS = ["mcp", "http", "command", "file"] as const;
+
+export function parseTarget(raw: unknown, where: string, baseDir: string): TargetSpec {
+	if (!isObj(raw))
+		throw new SpecError(`${where}: a target must be a mapping with a name and one of ${TARGET_KINDS.join(", ")}`);
+	const name = str(raw, "name", where) as string;
+	if (!ID_PATTERN.test(name)) throw new SpecError(`${where}: target name "${name}" has invalid characters`);
+	const at = `${where} (target ${name})`;
+	const kinds = TARGET_KINDS.filter((k) => raw[k] !== undefined);
+	if (kinds.length !== 1)
+		throw new SpecError(`${at}: needs exactly one of ${TARGET_KINDS.join(", ")} (got ${kinds.join(", ") || "none"})`);
+	const label = str(raw, "label", at, false);
+	const base = { name, ...(label ? { label } : {}) };
+	const kind = kinds[0] as (typeof TARGET_KINDS)[number];
+	const body = raw[kind];
+	switch (kind) {
+		case "mcp":
+			return { ...base, kind, server: parseServer(body, `${at}.mcp`, baseDir) };
+		case "http": {
+			if (!isObj(body)) throw new SpecError(`${at}.http must be a mapping`);
+			const request = parseHttpRequest(body, `${at}.http`, CASE_PLACEHOLDERS);
+			const extract = str(body, "extract", `${at}.http`, false);
+			if (extract) checkPath(extract, `${at}.http.extract`);
+			return { ...base, kind, request, ...(extract ? { extract } : {}) };
+		}
+		case "command": {
+			if (!isObj(body)) throw new SpecError(`${at}.command must be a mapping with argv`);
+			const w = `${at}.command`;
+			const argv = strList(body["argv"], `${w}.argv`);
+			const stdin = body["stdin"];
+			if (stdin !== undefined && typeof stdin !== "string") throw new SpecError(`${w}.stdin must be a string`);
+			wrap(w, () => checkPlaceholders([argv, stdin], CASE_PLACEHOLDERS, w));
+			if (/\{\{/.test(argv[0] as string))
+				throw new SpecError(`${w}.argv: the program (argv[0]) cannot be a placeholder`);
+			const env = strMap(body["env"], `${w}.env`);
+			const cwd = str(body, "cwd", w, false);
+			const timeoutMs = num(body, "timeout_ms", w, false);
+			const extract = str(body, "extract", w, false);
+			if (extract) checkPath(extract, `${w}.extract`);
+			return {
+				...base,
+				kind,
+				argv,
+				...(stdin !== undefined ? { stdin } : {}),
+				cwd: cwd ? resolve(baseDir, cwd) : baseDir,
+				...(env ? { env } : {}),
+				...(timeoutMs !== undefined ? { timeoutMs } : {}),
+				...(extract ? { extract } : {}),
+			};
+		}
+		case "file": {
+			if (typeof body !== "string" || body === "")
+				throw new SpecError(`${at}.file must be the path of an answers file`);
+			return { ...base, kind, path: isAbsolute(body) ? body : resolve(baseDir, body) };
+		}
+	}
+}
+
+function parseStart(raw: unknown, where: string, baseDir: string): StartSpec {
+	if (!isObj(raw)) throw new SpecError(`${where} must be a mapping with argv`);
+	const argv = strList(raw["argv"], `${where}.argv`);
+	const cwd = str(raw, "cwd", where, false);
+	const env = strMap(raw["env"], `${where}.env`);
+	const waitFor = str(raw, "wait_for", where, false);
+	if (waitFor && !/^https?:\/\//.test(waitFor)) throw new SpecError(`${where}: wait_for must be an http(s) URL`);
+	const timeoutMs = num(raw, "timeout_ms", where, false);
+	return {
+		argv,
+		cwd: cwd ? resolve(baseDir, cwd) : baseDir,
+		...(env ? { env } : {}),
+		...(waitFor ? { waitFor } : {}),
+		...(timeoutMs !== undefined ? { timeoutMs } : {}),
+	};
+}
+
+export function parseHttpJudge(raw: unknown, where: string): HttpJudgeSpec {
+	if (!isObj(raw)) throw new SpecError(`${where} must be a mapping`);
+	const request = parseHttpRequest(raw, where, ["answer", "question", "task", "fact"]);
+	const probability = str(raw, "probability", where) as string;
+	checkPath(probability, `${where}.probability`);
+	const t = threshold(raw, where);
+	return { request, probability, ...(t !== undefined ? { threshold: t } : {}) };
+}
+
 export function loadConfig(file: string): SuiteConfig {
 	const raw = parseDocument(readFileSync(file, "utf8"), file);
 	if (!isObj(raw)) throw new SpecError(`${file}: config must be a mapping`);
@@ -420,10 +628,45 @@ export function loadConfig(file: string): SuiteConfig {
 			...(maxTokens !== undefined ? { maxTokens } : {}),
 		};
 	}
+	const server = raw["server"] !== undefined ? parseServer(raw["server"], `${file}: server`, dir) : undefined;
+	const targets: TargetSpec[] = [];
+	if (raw["targets"] !== undefined) {
+		if (server || baseline)
+			throw new SpecError(`${file}: use either targets, or the server/baseline shorthand, not both`);
+		const list = raw["targets"];
+		if (!Array.isArray(list) || list.length === 0) throw new SpecError(`${file}: targets must be a non-empty list`);
+		list.forEach((t, i) => {
+			targets.push(parseTarget(t, `${file}: targets[${i}]`, dir));
+		});
+		const seen = new Set<string>();
+		for (const t of targets) {
+			if (seen.has(t.name)) throw new SpecError(`${file}: duplicate target name "${t.name}"`);
+			seen.add(t.name);
+		}
+	} else {
+		if (server) targets.push({ name: "product", kind: "mcp", server });
+		if (baseline) targets.push({ name: "baseline", kind: "file", path: abs(baseline) });
+	}
+	const gate = str(raw, "gate", file, false);
+	if (gate && !targets.some((t) => t.name === gate))
+		throw new SpecError(`${file}: gate "${gate}" is not one of the targets (${targets.map((t) => t.name).join(", ")})`);
+	const startRaw = raw["start"] ?? [];
+	if (!Array.isArray(startRaw)) throw new SpecError(`${file}: start must be a list of processes`);
+	const start = startRaw.map((s, i) => parseStart(s, `${file}: start[${i}]`, dir));
+	const httpJudge =
+		raw["http_judge"] !== undefined ? parseHttpJudge(raw["http_judge"], `${file}: http_judge`) : undefined;
+	const redactEnv = raw["redact_env"];
+	if (redactEnv !== undefined && (!Array.isArray(redactEnv) || redactEnv.some((r) => typeof r !== "string")))
+		throw new SpecError(`${file}: redact_env must be a list of env var names`);
 	return {
 		name,
 		dir,
-		...(raw["server"] !== undefined ? { server: parseServer(raw["server"], `${file}: server`, dir) } : {}),
+		targets,
+		...(gate ? { gate } : {}),
+		start,
+		...(httpJudge ? { httpJudge } : {}),
+		...(redactEnv ? { redactEnv: redactEnv as string[] } : {}),
+		...(server ? { server } : {}),
 		cases: (casesList as string[]).map(abs),
 		...(baseline ? { baseline: abs(baseline) } : {}),
 		...(known ? { knownFailures: abs(known) } : {}),

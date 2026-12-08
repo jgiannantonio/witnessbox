@@ -76,8 +76,8 @@ describe("example suite over stdio", () => {
 		const central = card.cases.find((c) => c.id === "central-saturday");
 		expect(central?.status).toBe("FAIL");
 		const close = central?.checks.find((c) => c.id === "closes-6pm");
-		expect(close?.product.status).toBe("fail");
-		expect(close?.product.detail).toContain("17:00");
+		expect(close?.results["product"]?.status).toBe("fail");
+		expect(close?.results["product"]?.detail).toContain("17:00");
 	});
 
 	it("scores the baseline with the same checks, path checks n/a", () => {
@@ -87,14 +87,14 @@ describe("example suite over stdio", () => {
 			checks_failed: 2,
 			checks_skipped: 3,
 		});
-		expect(card.cases.find((c) => c.id === "westside-christmas")?.baseline_status).toBe("FAIL");
+		expect(card.cases.find((c) => c.id === "westside-christmas")?.targets["baseline"]?.status).toBe("FAIL");
 	});
 
 	it("saves a transcript row and a response file for every call", () => {
 		const rows = readFileSync(join(outDir, "transcript.jsonl"), "utf8").trim().split("\n");
 		expect(rows).toHaveLength(3);
 		for (const c of card.cases)
-			for (const call of c.calls) expect(existsSync(join(outDir, call.response_file as string))).toBe(true);
+			for (const call of c.targets["product"]?.calls ?? []) expect(existsSync(join(outDir, call.response_file as string))).toBe(true);
 	});
 
 	it("gates FAIL, then PASS with the known-failures list", () => {

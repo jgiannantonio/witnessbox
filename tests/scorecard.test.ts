@@ -13,7 +13,10 @@ function card(opts: { withBaseline?: boolean; failing?: boolean; error?: boolean
 			title: "Case one",
 			task: "Question | with a pipe?",
 			status: opts.failing ? "FAIL" : "PASS",
-			calls: [],
+			targets: {
+				product: { status: opts.failing ? "FAIL" : "PASS", calls: [] },
+				...(opts.withBaseline ? { baseline: { status: "FAIL" as const, calls: [] } } : {}),
+			},
 			checks: [
 				{
 					id: "a",
@@ -22,8 +25,7 @@ function card(opts: { withBaseline?: boolean; failing?: boolean; error?: boolean
 					grader: "contains",
 					source_age_days: 3,
 					stale: false,
-					product: r("pass"),
-					...(opts.withBaseline ? { baseline: r("fail", "baseline missed it") } : {}),
+					results: { product: r("pass"), ...(opts.withBaseline ? { baseline: r("fail", "baseline missed it") } : {}) },
 				},
 				{
 					id: "b",
@@ -32,11 +34,12 @@ function card(opts: { withBaseline?: boolean; failing?: boolean; error?: boolean
 					grader: "json_path",
 					source_age_days: 400,
 					stale: true,
-					product: opts.failing ? r("fail", "$.x = 1, want 2") : r("pass"),
-					...(opts.withBaseline ? { baseline: r("skipped", "n/a") } : {}),
+					results: {
+						product: opts.failing ? r("fail", "$.x = 1, want 2") : r("pass"),
+						...(opts.withBaseline ? { baseline: r("skipped", "n/a") } : {}),
+					},
 				},
 			],
-			...(opts.withBaseline ? { baseline_status: "FAIL" as const } : {}),
 		},
 	];
 	if (opts.error)
@@ -46,17 +49,21 @@ function card(opts: { withBaseline?: boolean; failing?: boolean; error?: boolean
 			task: "t",
 			status: "ERROR",
 			error: "could not connect",
-			calls: [],
+			targets: { product: { status: "ERROR", error: "could not connect", calls: [] } },
 			checks: [],
 		});
 	return {
-		version: 1,
+		version: 2,
 		generator: "witnessbox",
 		suite: "demo",
-		server: "stdio: node s.mjs",
 		ran_at: "2026-12-07T00:00:00.000Z",
 		max_source_age_days: 90,
-		...(opts.withBaseline ? { baseline: { label: "Plain model" } } : {}),
+		targets: [
+			{ name: "product", kind: "mcp", description: "stdio: node s.mjs", gated: true },
+			...(opts.withBaseline
+				? [{ name: "baseline", kind: "file" as const, description: "file: b.yaml", label: "Plain model", gated: false }]
+				: []),
+		],
 		totals: {
 			product: tally(cases, "product"),
 			...(opts.withBaseline ? { baseline: tally(cases, "baseline") } : {}),
@@ -81,9 +88,9 @@ describe("scorecard", () => {
 
 	it("renders a side-by-side table with failure reasons and stale sources", () => {
 		const md = renderMarkdown(card({ withBaseline: true, failing: true }));
-		expect(md).toContain("| | Product | Baseline |");
+		expect(md).toContain("| | product | baseline |");
 		expect(md).toContain("| Checks passed | 1/2 | 0/1 |");
-		expect(md).toContain("- Baseline: Plain model");
+		expect(md).toContain("  - **baseline** (file): `file: b.yaml`, Plain model");
 		expect(md).toContain("> Question | with a pipe?");
 		expect(md).toContain(
 			"| b | Fact B | [example.org](https://example.org/a) (2026-12-01, stale) | ❌ fail | ➖ n/a |",
@@ -95,8 +102,8 @@ describe("scorecard", () => {
 
 	it("renders a product-only table when there is no baseline", () => {
 		const md = renderMarkdown(card());
-		expect(md).toContain("| | Product |\n|---|---|");
-		expect(md).not.toContain("Baseline");
+		expect(md).toContain("| | product |\n|---|---|");
+		expect(md).not.toContain("baseline");
 	});
 });
 

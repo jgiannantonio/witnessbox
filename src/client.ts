@@ -10,19 +10,15 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { McpError } from "@modelcontextprotocol/sdk/types.js";
+import { BlockedError } from "./errors.js";
+import { envRefs, expandEnv } from "./template.js";
 import type { ServerSpec } from "./types.js";
 
-export const CLIENT_NAME = "witnessbox";
-export const CLIENT_VERSION = "0.1.0";
-export const DEFAULT_TIMEOUT_MS = 60_000;
+export { BlockedError };
 
-/** The run cannot authenticate: report it, never score it. */
-export class BlockedError extends Error {
-	constructor(message: string) {
-		super(message);
-		this.name = "BlockedError";
-	}
-}
+export const CLIENT_NAME = "witnessbox";
+export const CLIENT_VERSION = "0.2.0";
+export const DEFAULT_TIMEOUT_MS = 60_000;
 
 export interface ToolInfo {
 	name: string;
@@ -55,6 +51,8 @@ export interface CallOutcome {
 	text: string;
 	/** structuredContent, else the first text block parsed as JSON, else null. What path graders read. */
 	json: unknown;
+	/** Adapter details saved with the response (HTTP status, exit code, stderr tail). */
+	meta?: Record<string, unknown>;
 }
 
 export interface OpenOptions {
@@ -78,6 +76,12 @@ export function viewsOf(content: ContentBlock[], structured: unknown): { text: s
 		}
 	}
 	return { text: parts.join("\n"), json };
+}
+
+/** Env var names an MCP server spec reads: the bearer variable and ${NAME} references in headers or env. */
+export function serverEnvNames(spec: ServerSpec): string[] {
+	if (spec.kind === "stdio") return Object.values(spec.env ?? {}).flatMap(envRefs);
+	return [...(spec.bearerEnv ? [spec.bearerEnv] : []), ...Object.values(spec.headers ?? {}).flatMap(envRefs)];
 }
 
 export function describeServer(spec: ServerSpec): string {
@@ -104,12 +108,12 @@ export class McpSession {
 				command: spec.command,
 				args: spec.args ?? [],
 				...(spec.cwd ? { cwd: spec.cwd } : {}),
-				env: { ...inheritedEnv(env), ...(spec.env ?? {}) },
+				env: { ...inheritedEnv(env), ...expandAll(spec.env ?? {}, env, describeServer(spec)) },
 				stderr: "pipe",
 			});
 			transport = stdio;
 		} else {
-			const headers: Record<string, string> = { ...(spec.headers ?? {}) };
+			const headers: Record<string, string> = expandAll(spec.headers ?? {}, env, describeServer(spec));
 			if (spec.bearerEnv) {
 				const token = env[spec.bearerEnv];
 				if (!token) throw new BlockedError(`${spec.bearerEnv} is not set; cannot authenticate to ${spec.url}`);
@@ -215,8 +219,12 @@ export class McpSession {
 	}
 }
 
+function expandAll(map: Record<string, string>, env: NodeJS.ProcessEnv, where: string): Record<string, string> {
+	return Object.fromEntries(Object.entries(map).map(([k, v]) => [k, expandEnv(v, env, where)]));
+}
+
 /** The SDK's stdio transport passes only a safe default env; keep PATH-like basics plus the run's env. */
-function inheritedEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+export function inheritedEnv(env: NodeJS.ProcessEnv): Record<string, string> {
 	const out: Record<string, string> = {};
 	for (const k of ["PATH", "HOME", "USER", "LANG", "TMPDIR", "SystemRoot", "APPDATA", "NODE_OPTIONS"]) {
 		const v = env[k];

@@ -11,6 +11,7 @@ export interface TranscriptRow {
 	ts: string;
 	session: string;
 	kind: "list" | "call";
+	target?: string;
 	case?: string;
 	call_id?: string;
 	tool: string | null;
@@ -45,9 +46,9 @@ export class Transcript {
 	}
 
 	/** Save one call's full response and append its transcript row. Returns the saved file path. */
-	recordCall(outcome: CallOutcome, meta: { caseId?: string; callId?: string } = {}): string {
+	recordCall(outcome: CallOutcome, meta: { target?: string; caseId?: string; callId?: string } = {}): string {
 		this.count += 1;
-		const label = [meta.caseId, meta.callId ?? outcome.tool].filter(Boolean).join("-");
+		const label = [meta.target, meta.caseId, meta.callId ?? outcome.tool].filter(Boolean).join("-");
 		const file = join(this.dir, "responses", `${String(this.count).padStart(4, "0")}-${slug(label)}.json`);
 		const saved = {
 			tool: outcome.tool,
@@ -58,6 +59,7 @@ export class Transcript {
 			elapsedMs: outcome.elapsedMs,
 			content: outcome.content,
 			structuredContent: outcome.structuredContent,
+			...(outcome.meta ? { meta: outcome.meta } : {}),
 		};
 		const body = this.redact(JSON.stringify(saved, null, 2));
 		writeFileSync(file, `${body}\n`);
@@ -65,6 +67,7 @@ export class Transcript {
 			ts: new Date().toISOString(),
 			session: this.session,
 			kind: "call",
+			...(meta.target ? { target: meta.target } : {}),
 			...(meta.caseId ? { case: meta.caseId } : {}),
 			...(meta.callId ? { call_id: meta.callId } : {}),
 			tool: outcome.tool,
