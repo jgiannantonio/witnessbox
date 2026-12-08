@@ -94,7 +94,8 @@ describe("example suite over stdio", () => {
 		const rows = readFileSync(join(outDir, "transcript.jsonl"), "utf8").trim().split("\n");
 		expect(rows).toHaveLength(3);
 		for (const c of card.cases)
-			for (const call of c.targets["product"]?.calls ?? []) expect(existsSync(join(outDir, call.response_file as string))).toBe(true);
+			for (const call of c.targets["product"]?.calls ?? [])
+				expect(existsSync(join(outDir, call.response_file as string))).toBe(true);
 	});
 
 	it("gates FAIL, then PASS with the known-failures list", () => {

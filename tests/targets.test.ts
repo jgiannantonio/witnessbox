@@ -1,0 +1,548 @@
+/**
+ * The non-MCP adapters (http, command, file), N-way runs and the http_judge grader.
+ * Everything is local: an in-process HTTP server on 127.0.0.1 and a tiny node script.
+ */
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { loadCases, loadConfig, parseTarget, SpecError } from "../src/case.js";
+import { main } from "../src/cli.js";
+import { BlockedError } from "../src/errors.js";
+import { evaluateGate } from "../src/gate.js";
+import { createHttpJudge, httpJudgeFromConfig } from "../src/graders/http-judge.js";
+import { gradeCheck } from "../src/graders/index.js";
+import { runSuite } from "../src/runner.js";
+import { renderMarkdown, upgradeScorecard } from "../src/scorecard.js";
+import { CommandTarget, createTarget, HttpTarget } from "../src/targets/index.js";
+import type { CaseSpec, CheckSpec, TargetSpec } from "../src/types.js";
+import { json, type PlainServer, startPlainServer } from "./helpers/plain-http.js";
+
+const AGENT = resolve(__dirname, "fixtures/agent.mjs");
+const LIBRARY = resolve(__dirname, "../examples/library-hours");
+const NOW = new Date("2026-12-07T12:00:00Z");
+const tmp = (p: string) => mkdtempSync(join(tmpdir(), `wb-${p}-`));
+const src = { url: "https://example.org/fees", as_of: "2026-12-01" };
+const TOKEN = "sk-test-0123456789abcdef";
+
+function readTree(dir: string): string {
+	let all = "";
+	for (const e of readdirSync(dir, { withFileTypes: true })) {
+		const p = join(dir, e.name);
+		all += e.isDirectory() ? readTree(p) : readFileSync(p, "utf8");
+	}
+	return all;
+}
+
+async function capture(fn: () => Promise<number>): Promise<{ code: number; out: string; err: string }> {
+	let out = "";
+	let err = "";
+	const o = vi.spyOn(process.stdout, "write").mockImplementation((s: string | Uint8Array) => {
+		out += String(s);
+		return true;
+	});
+	const e = vi.spyOn(process.stderr, "write").mockImplementation((s: string | Uint8Array) => {
+		err += String(s);
+		return true;
+	});
+	try {
+		return { code: await fn(), out, err };
+	} finally {
+		o.mockRestore();
+		e.mockRestore();
+	}
+}
+
+const feeCase: CaseSpec = {
+	id: "dvd-fee",
+	title: "DVD late fee",
+	task: "What is the late fee for a DVD returned 4 days late?",
+	calls: [],
+	vars: { item: "dvd", days: 4 },
+	checks: [
+		{ id: "says-4", fact: "Four days late is $4.00.", source: src, grader: { type: "contains", value: "$4.00" } },
+		{
+			id: "no-old-rate",
+			fact: "The old $0.50 rate is gone.",
+			source: src,
+			grader: { type: "not_contains", value: "$0.50" },
+		},
+	],
+};
+
+const check = (grader: CheckSpec["grader"]): CheckSpec => ({ id: "k", fact: "f", source: src, grader });
+
+describe("http target", () => {
+	let server: PlainServer;
+	beforeAll(async () => {
+		server = await startPlainServer((req, res) => {
+			if (req.url.startsWith("/secure") && req.headers.authorization !== `Bearer ${TOKEN}`)
+				return json(res, 401, { error: "unauthorized" });
+			if (req.url.startsWith("/ask") || req.url.startsWith("/secure")) {
+				const q = (JSON.parse(req.body || "{}") as { question?: string }).question ?? "";
+				return json(res, 200, {
+					answer: /late fee/i.test(q) ? "It is $1.00 per day, so $4.00." : "I don't know.",
+					echo_auth: req.headers.authorization ?? null,
+				});
+			}
+			if (req.url.startsWith("/fee")) {
+				const u = new URL(req.url, "http://x");
+				return json(res, 200, { item: u.searchParams.get("item"), fee: Number(u.searchParams.get("days")) * 1 });
+			}
+			if (req.url.startsWith("/v1/chat/completions")) {
+				const b = JSON.parse(req.body) as { model: string; messages: Array<{ content: string }> };
+				return json(res, 200, {
+					model: b.model,
+					choices: [{ message: { role: "assistant", content: `Answer to: ${b.messages[0]?.content}` } }],
+				});
+			}
+			if (req.url.startsWith("/text"))
+				return void res.writeHead(200, { "Content-Type": "text/plain" }).end("plain $4.00");
+			if (req.url.startsWith("/boom")) return json(res, 500, { error: "internal" });
+			res.writeHead(404).end();
+		});
+	});
+	afterAll(async () => {
+		await server.close();
+	});
+
+	const http = (over: Partial<Extract<TargetSpec, { kind: "http" }>> & { url?: string; body?: unknown }) => {
+		const { url, body, ...rest } = over;
+		return new HttpTarget({
+			name: "bot",
+			kind: "http",
+			request: {
+				url: `${server.url}${url ?? "/ask"}`,
+				method: body === undefined ? "GET" : "POST",
+				headers: {},
+				...(body !== undefined ? { body } : {}),
+			},
+			...rest,
+		});
+	};
+
+	it("posts the case task in a JSON body and extracts the answer", async () => {
+		const t = http({ body: { question: "{{task}}" }, extract: "$.answer" });
+		const r = await t.runCase(feeCase, { env: {} });
+		expect(r.subject).toMatchObject({ kind: "answer", ok: true, text: "It is $1.00 per day, so $4.00.", json: null });
+		expect(JSON.parse(server.seen.at(-1)?.body ?? "")).toEqual({ question: feeCase.task });
+		expect(server.seen.at(-1)?.headers["content-type"]).toBe("application/json");
+	});
+
+	it("fills URL vars (encoded) and grades JSON paths on a REST response", async () => {
+		const t = http({ url: "/fee?item={{vars.item}}&days={{vars.days}}" });
+		const r = await t.runCase(feeCase, { env: {} });
+		expect(r.subject).toMatchObject({ kind: "answer", ok: true, json: { item: "dvd", fee: 4 } });
+		const g = await gradeCheck(check({ type: "json_path", path: "$.fee", equals: 4 }), r.subject as never, {
+			task: "t",
+		});
+		expect(g.status).toBe("pass");
+	});
+
+	it("speaks the OpenAI-compatible chat shape with nothing but a template", async () => {
+		const t = http({
+			url: "/v1/chat/completions",
+			body: { model: "any-model", messages: [{ role: "user", content: "{{task}}" }] },
+			extract: "$.choices[0].message.content",
+		});
+		const r = await t.runCase(feeCase, { env: {} });
+		expect(r.subject).toMatchObject({ ok: true, text: `Answer to: ${feeCase.task}` });
+	});
+
+	it("reads a text body whole, and fails checks on non-2xx or a missing extract path", async () => {
+		expect((await http({ url: "/text" }).runCase(feeCase, { env: {} })).subject).toMatchObject({
+			text: "plain $4.00",
+			json: null,
+		});
+		const boom = await http({ url: "/boom", body: { q: "x" } }).runCase(feeCase, { env: {} });
+		expect(boom.subject).toMatchObject({ ok: false });
+		expect(boom.outcomes[0]?.outcome.meta).toEqual({ http_status: 500 });
+		const g = await gradeCheck(check({ type: "not_contains", value: "anything" }), boom.subject as never, {
+			task: "t",
+		});
+		expect(g).toMatchObject({ status: "fail" });
+		expect(g.detail).toMatch(/HTTP 500/);
+		const nothing = await http({ body: { question: "x" }, extract: "$.nope" }).runCase(feeCase, { env: {} });
+		expect(nothing.subject).toMatchObject({ ok: false, failure: "$.nope matched nothing in the response" });
+	});
+
+	it("reads header tokens from env, blocks without them, and never writes them", async () => {
+		const spec: TargetSpec = {
+			name: "secure",
+			kind: "http",
+			request: {
+				url: `${server.url}/secure`,
+				method: "POST",
+				headers: { Authorization: "Bearer ${WB_API_TOKEN}" },
+				body: { question: "{{task}}" },
+			},
+		};
+		const outDir = tmp("http-secret");
+		const card = await runSuite({
+			suite: "s",
+			cases: [feeCase],
+			targets: [spec],
+			outDir,
+			env: { WB_API_TOKEN: TOKEN },
+			now: NOW,
+		});
+		expect(card.cases[0]?.status).toBe("PASS");
+		const everything = readTree(outDir) + JSON.stringify(card);
+		expect(everything).toContain("Bearer sk-t…");
+		expect(everything).not.toContain(TOKEN);
+		await expect(
+			runSuite({ suite: "s", cases: [feeCase], targets: [spec], outDir: tmp("b"), env: {}, now: NOW }),
+		).rejects.toThrow(BlockedError);
+		await expect(
+			runSuite({
+				suite: "s",
+				cases: [feeCase],
+				targets: [spec],
+				outDir: tmp("c"),
+				env: { WB_API_TOKEN: "wrong-token" },
+			}),
+		).rejects.toThrow(/rejected with HTTP 401/);
+	});
+
+	it("reports an unreachable endpoint as a failed request, not a pass", async () => {
+		const t = new HttpTarget({
+			name: "down",
+			kind: "http",
+			request: { url: "http://127.0.0.1:9/ask", method: "POST", headers: {}, body: { q: "{{task}}" } },
+		});
+		const r = await t.runCase(feeCase, { env: {} });
+		expect(r.subject).toMatchObject({ ok: false });
+		expect(r.outcomes[0]?.outcome.protocolError?.message).toMatch(/request failed/);
+	});
+});
+
+describe("command target", () => {
+	const cmd = (argv: string[], over: Partial<Extract<TargetSpec, { kind: "command" }>> = {}) =>
+		new CommandTarget({ name: "agent", kind: "command", argv: ["node", AGENT, ...argv], cwd: __dirname, ...over });
+
+	it("passes the task as an argument or on stdin and reads stdout", async () => {
+		const viaArg = await cmd(["{{task}}"]).runCase(feeCase, { env: process.env });
+		expect(viaArg.subject).toMatchObject({ ok: true, text: "The DVD late fee is $1.00 a day, so $4.00." });
+		expect(viaArg.outcomes[0]?.outcome.args).toMatchObject({ argv: ["node", AGENT, feeCase.task] });
+		const viaStdin = await cmd([], { stdin: "{{task}}" }).runCase(feeCase, { env: process.env });
+		expect(viaStdin.subject).toMatchObject({ ok: true, text: "The DVD late fee is $1.00 a day, so $4.00." });
+	});
+
+	it("extracts from JSON stdout and exposes the JSON to path graders", async () => {
+		const r = await cmd(["--json", "{{task}}"], { extract: "$.answer" }).runCase(feeCase, { env: process.env });
+		expect(r.subject).toMatchObject({ ok: true, text: "The DVD late fee is $1.00 a day, so $4.00." });
+		const whole = await cmd(["--json", "{{task}}"]).runCase(feeCase, { env: process.env });
+		const g = await gradeCheck(
+			check({ type: "numeric", path: "$.confidence", expected: 0.9, tolerance: 0.01 }),
+			whole.subject as never,
+			{ task: "t" },
+		);
+		expect(g.status).toBe("pass");
+	});
+
+	it("fails on a non-zero exit and on a timeout; a missing program is a case error", async () => {
+		const bad = await cmd(["--fail"]).runCase(feeCase, { env: process.env });
+		expect(bad.subject).toMatchObject({ ok: false });
+		expect(bad.outcomes[0]?.outcome.text).toMatch(/exit code 3: agent: something broke/);
+		const slow = await cmd(["--hang"], { timeoutMs: 300 }).runCase(feeCase, { env: process.env });
+		expect(slow.outcomes[0]?.outcome.protocolError?.message).toBe("timed out after 300 ms");
+		const missing = await new CommandTarget({
+			name: "x",
+			kind: "command",
+			argv: ["definitely-not-a-real-program-wb"],
+			cwd: __dirname,
+		}).runCase(feeCase, { env: process.env });
+		expect(missing.error).toMatch(/could not start/);
+	});
+
+	it("passes only the env it is given, and redacts it", async () => {
+		const outDir = tmp("cmd-env");
+		const spec: TargetSpec = {
+			name: "agent",
+			kind: "command",
+			argv: ["node", AGENT, "--print-env", "MODEL_KEY"],
+			cwd: __dirname,
+			env: { MODEL_KEY: "${WB_MODEL_KEY}" },
+		};
+		const card = await runSuite({
+			suite: "s",
+			cases: [feeCase],
+			targets: [spec],
+			outDir,
+			env: { ...process.env, WB_MODEL_KEY: TOKEN, WB_OTHER_SECRET: "not-passed-through" },
+			now: NOW,
+		});
+		const tree = readTree(outDir);
+		expect(tree).toContain("env value: sk-t…");
+		expect(tree).not.toContain(TOKEN);
+		expect(card.cases[0]?.targets["agent"]?.calls).toHaveLength(1);
+	});
+});
+
+describe("N-way runs", () => {
+	it("scores an MCP server, a command and a recorded baseline side by side and gates only the first", async () => {
+		const answers = join(tmp("ans"), "baseline.yaml");
+		writeFileSync(
+			answers,
+			"label: Recorded model\nrecorded_at: '2026-12-07'\nanswers:\n  dvd-late-fee: A DVD costs $0.50 a day late, so $2.00.\n",
+		);
+		const cases = loadCases([join(LIBRARY, "cases")]);
+		const card = await runSuite({
+			suite: "three-way",
+			cases,
+			targets: [
+				{ name: "mcp", kind: "mcp", server: { kind: "stdio", command: "node", args: ["server.mjs"], cwd: LIBRARY } },
+				{ name: "agent", kind: "command", argv: ["node", AGENT], stdin: "{{task}}", cwd: __dirname },
+				{ name: "recorded", kind: "file", path: answers },
+			],
+			outDir: tmp("nway"),
+			now: NOW,
+		});
+		expect(card.targets.map((t) => [t.name, t.kind, t.gated])).toEqual([
+			["mcp", "mcp", true],
+			["agent", "command", false],
+			["recorded", "file", false],
+		]);
+		expect(card.totals["mcp"]).toMatchObject({ checks_passed: 7, checks_failed: 1 });
+		const dvd = card.cases.find((c) => c.id === "dvd-late-fee");
+		expect(dvd?.targets["agent"]?.status).toBe("PASS");
+		expect(dvd?.targets["recorded"]?.status).toBe("FAIL");
+		expect(card.cases.find((c) => c.id === "central-saturday")?.targets["recorded"]?.status).toBe("MISSING");
+		// path checks are n/a for a text answer
+		expect(dvd?.checks.find((c) => c.id === "fee-structured")?.results["agent"]?.status).toBe("skipped");
+		expect(evaluateGate(card).regressions).toEqual(["central-saturday/closes-6pm"]);
+		expect(evaluateGate(card).verdict).toBe("FAIL");
+		const md = renderMarkdown(card);
+		expect(md).toContain("| | mcp | agent | recorded |");
+		expect(md).toContain("mcp **FAIL**, agent FAIL, recorded MISSING");
+		// gating a different target changes the verdict, not the measurements
+		const g2 = { ...card, targets: card.targets.map((t) => ({ ...t, gated: t.name === "agent" })) };
+		expect(evaluateGate(g2).regressions.every((k) => !k.startsWith("dvd-late-fee/fee-in-words"))).toBe(true);
+	});
+
+	it("an MCP target errors on a case with no scripted calls; other targets still run", async () => {
+		const card = await runSuite({
+			suite: "s",
+			cases: [feeCase],
+			targets: [
+				{ name: "agent", kind: "command", argv: ["node", AGENT, "{{task}}"], cwd: __dirname },
+				{ name: "mcp", kind: "mcp", server: { kind: "stdio", command: "node", args: ["server.mjs"], cwd: LIBRARY } },
+			],
+			outDir: tmp("nocalls"),
+			now: NOW,
+		});
+		expect(card.cases[0]?.status).toBe("PASS");
+		expect(card.cases[0]?.targets["mcp"]).toMatchObject({
+			status: "ERROR",
+			error: expect.stringMatching(/no MCP calls/),
+		});
+	});
+
+	it("reads a version-1 scorecard for re-gating", () => {
+		const v1 = {
+			version: 1,
+			generator: "witnessbox",
+			suite: "old",
+			server: "stdio: node s.mjs",
+			ran_at: "2026-12-07T00:00:00.000Z",
+			max_source_age_days: 90,
+			baseline: { label: "B" },
+			cases: [
+				{
+					id: "c",
+					title: "C",
+					task: "t",
+					status: "FAIL",
+					baseline_status: "PASS",
+					calls: [],
+					checks: [
+						{
+							id: "k",
+							fact: "f",
+							source: src,
+							grader: "contains",
+							source_age_days: 1,
+							stale: false,
+							product: { status: "fail", detail: "x" },
+							baseline: { status: "pass", detail: "y" },
+						},
+					],
+				},
+			],
+			stale_checks: [],
+		};
+		const card = upgradeScorecard(v1);
+		expect(card.version).toBe(2);
+		expect(card.totals["baseline"]).toMatchObject({ checks_passed: 1 });
+		expect(evaluateGate(card).regressions).toEqual(["c/k"]);
+		expect(() => upgradeScorecard({ version: 9, generator: "witnessbox" })).toThrow(/version 1 or 2/);
+	});
+});
+
+describe("target config", () => {
+	const dir = "/suite";
+	it("parses every kind and resolves paths against the config directory", () => {
+		expect(parseTarget({ name: "a", mcp: { stdio: { command: "node", args: ["s.mjs"] } } }, "w", dir)).toMatchObject({
+			kind: "mcp",
+			server: { kind: "stdio", cwd: dir },
+		});
+		expect(
+			parseTarget(
+				{ name: "b", http: { url: "https://x.test/ask", body: { q: "{{task}}" }, extract: "$.a" } },
+				"w",
+				dir,
+			),
+		).toMatchObject({ kind: "http", request: { method: "POST", headers: {} }, extract: "$.a" });
+		expect(parseTarget({ name: "c", command: { argv: ["python3", "a.py"], cwd: "bin" } }, "w", dir)).toMatchObject({
+			kind: "command",
+			cwd: "/suite/bin",
+		});
+		expect(parseTarget({ name: "d", file: "answers.yaml" }, "w", dir)).toMatchObject({
+			kind: "file",
+			path: "/suite/answers.yaml",
+		});
+	});
+
+	it("rejects ambiguous or unsafe target specs at load", () => {
+		const bad = (raw: unknown, re: RegExp) => {
+			expect(() => parseTarget(raw, "w", dir)).toThrow(SpecError);
+			expect(() => parseTarget(raw, "w", dir)).toThrow(re);
+		};
+		bad({ name: "x", file: "a.yaml", command: { argv: ["a"] } }, /exactly one of/);
+		bad({ name: "x" }, /exactly one of/);
+		bad({ name: "x", http: { url: "https://x.test", method: "GET", body: {} } }, /cannot have a body/);
+		bad({ name: "x", http: { url: "https://x.test", headers: { A: "{{task}}" } } }, /not allowed in headers/);
+		bad({ name: "x", http: { url: "https://x.test", body: "key=${SECRET}" } }, /only allowed in url and headers/);
+		bad({ name: "x", http: { url: "https://x.test/{{answer}}" } }, /unknown placeholder/);
+		bad({ name: "x", http: { url: "https://x.test", extract: "$..a" } }, /JSONPath/);
+		bad({ name: "x", command: { argv: [] } }, /non-empty list/);
+		bad({ name: "x", command: { argv: ["{{task}}"] } }, /argv\[0\]/);
+	});
+
+	it("loads a targets suite, and the server/baseline shorthand as product + baseline", () => {
+		const d = tmp("cfg");
+		writeFileSync(join(d, "answers.yaml"), "label: L\nanswers: {}\n");
+		writeFileSync(
+			join(d, "witnessbox.yaml"),
+			[
+				"name: multi",
+				"gate: bot",
+				"targets:",
+				"  - name: bot",
+				"    http: { url: 'http://127.0.0.1:1/ask', body: { q: '{{task}}' } }",
+				"  - name: rec",
+				"    file: answers.yaml",
+				"start:",
+				"  - argv: [node, bot.mjs]",
+				"    wait_for: http://127.0.0.1:1/health",
+			].join("\n"),
+		);
+		const cfg = loadConfig(join(d, "witnessbox.yaml"));
+		expect(cfg.targets.map((t) => t.name)).toEqual(["bot", "rec"]);
+		expect(cfg.gate).toBe("bot");
+		expect(cfg.start[0]).toMatchObject({ argv: ["node", "bot.mjs"], cwd: d });
+		const legacy = loadConfig(join(LIBRARY, "witnessbox.yaml"));
+		expect(legacy.targets.map((t) => [t.name, t.kind])).toEqual([
+			["product", "mcp"],
+			["baseline", "file"],
+		]);
+		writeFileSync(
+			join(d, "witnessbox.yaml"),
+			"server: { stdio: { command: node } }\ntargets: [{ name: a, file: x.yaml }]\n",
+		);
+		expect(() => loadConfig(join(d, "witnessbox.yaml"))).toThrow(/not both/);
+		writeFileSync(join(d, "witnessbox.yaml"), "gate: zz\ntargets: [{ name: a, file: x.yaml }]\n");
+		expect(() => loadConfig(join(d, "witnessbox.yaml"))).toThrow(/gate "zz"/);
+	});
+
+	it("createTarget loads and validates a file target's answers", () => {
+		expect(() => createTarget({ name: "f", kind: "file", path: "/nope/answers.yaml" })).toThrow();
+	});
+});
+
+describe("http_judge grader", () => {
+	let server: PlainServer;
+	beforeAll(async () => {
+		server = await startPlainServer((req, res) => {
+			if (req.headers.authorization !== `Bearer ${TOKEN}`) return json(res, 401, {});
+			const b = JSON.parse(req.body) as { state: string; questions: { verdict: { instructions: string } } };
+			const yes = /closed/i.test(b.state) && /closed/i.test(b.questions.verdict.instructions);
+			json(res, 200, { answers: { verdict: { type: "noul", noul: yes ? 0.97 : 0.04 } } });
+		});
+	});
+	afterAll(async () => {
+		await server.close();
+	});
+
+	const spec = () => ({
+		request: {
+			url: `${server.url}/classify`,
+			method: "POST",
+			headers: { Authorization: "Bearer ${WB_JUDGE_TOKEN}" },
+			body: { state: "{{answer}}", questions: { verdict: { type: "noul", instructions: "{{question}}" } } },
+		},
+		probability: "$.answers.verdict.noul",
+	});
+	const g = (expected?: boolean) =>
+		check({
+			type: "http_judge",
+			question: "Does the answer say the branch is closed?",
+			...(expected === false ? { expected } : {}),
+		});
+
+	it("passes above the threshold, honours expected: false, and is skipped when off", async () => {
+		const judge = createHttpJudge(spec(), { WB_JUDGE_TOKEN: TOKEN });
+		const closed = { kind: "baseline" as const, text: "The branch is closed on Christmas Day." };
+		const open = { kind: "baseline" as const, text: "Open 10 to 6." };
+		expect(await gradeCheck(g(), closed, { task: "t", httpJudge: judge })).toMatchObject({
+			status: "pass",
+			detail: "judge P(yes) = 0.97 at threshold 0.5, expected yes",
+		});
+		expect((await gradeCheck(g(), open, { task: "t", httpJudge: judge })).status).toBe("fail");
+		expect((await gradeCheck(g(false), open, { task: "t", httpJudge: judge })).status).toBe("pass");
+		expect((await gradeCheck(g(), closed, { task: "t" })).status).toBe("skipped");
+		const sent = JSON.parse(server.seen.at(-1)?.body ?? "{}");
+		expect(sent.questions.verdict.instructions).toBe("Does the answer say the branch is closed?");
+	});
+
+	it("is off unless requested, needs config, and blocks without its token", () => {
+		expect(httpJudgeFromConfig(false, spec(), {})).toBeNull();
+		expect(() => httpJudgeFromConfig(true, undefined, {})).toThrow(/http_judge section/);
+		expect(() => httpJudgeFromConfig(true, spec(), {})).toThrow(BlockedError);
+	});
+
+	it("turns an unreadable classifier reply into a grader error, never a pass", async () => {
+		const judge = createHttpJudge({ ...spec(), probability: "$.answers.nope" }, { WB_JUDGE_TOKEN: TOKEN });
+		const r = await gradeCheck(g(), { kind: "baseline", text: "closed" }, { task: "t", httpJudge: judge });
+		expect(r.status).toBe("error");
+		expect(r.detail).toMatch(/not a probability/);
+	});
+});
+
+describe("CLI with non-MCP targets", () => {
+	it("--command runs any script as the product, task on stdin", async () => {
+		const caseFile = join(tmp("cli-cmd"), "fee.json");
+		writeFileSync(caseFile, JSON.stringify({ ...feeCase, vars: undefined }));
+		const r = await capture(() => main(["run", caseFile, "--command", `node "${AGENT}"`, "--out", tmp("cli-cmd-out")]));
+		expect(r.code).toBe(0);
+		expect(r.out).toContain("**product** (command, gated)");
+		expect(r.out).toContain("Checks passed | 2/2");
+	});
+
+	it("--target filters a suite; probe refuses a suite without an MCP target", async () => {
+		const r = await capture(() =>
+			main(["run", LIBRARY, "--target", "baseline", "--out", tmp("cli-filter"), "--report-only"]),
+		);
+		expect(r.code).toBe(0);
+		expect(r.out).toContain("- Target: **baseline** (file, gated)");
+		const bad = await capture(() => main(["run", LIBRARY, "--target", "nope", "--out", tmp("cli-filter2")]));
+		expect(bad.code).toBe(2);
+		expect(bad.err).toContain('unknown target "nope"');
+		const d = tmp("cli-probe");
+		writeFileSync(join(d, "a.yaml"), "label: L\nanswers: {}\n");
+		writeFileSync(join(d, "witnessbox.yaml"), "targets: [{ name: rec, file: a.yaml }]\n");
+		const probe = await capture(() => main(["probe", d, "--out", tmp("cli-probe-out")]));
+		expect(probe.code).toBe(2);
+		expect(probe.err).toContain("MCP servers only");
+	});
+});

@@ -222,7 +222,7 @@ export function renderMarkdown(card: Scorecard): string {
 	const names = card.targets.map((t) => t.name);
 	const gated = gatedTarget(card);
 	const out: string[] = [];
-	const row = (cells: string[]): string => `| ${cells.join(" | ")} |`.replace(/^\|  \|/, "| |");
+	const row = (cells: string[]): string => `| ${cells.join(" | ")} |`.replace(/^\| {2}\|/, "| |");
 	const sep = (n: number): string => `|${"---|".repeat(n)}`;
 	out.push(`# Witnessbox scorecard: ${card.suite}`, "");
 	out.push(`- Run: ${card.ran_at}`);
