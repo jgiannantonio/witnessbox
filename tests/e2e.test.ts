@@ -1,0 +1,306 @@
+/**
+ * End-to-end: the real example stdio server, a real Streamable HTTP server, and the CLI entry.
+ * Everything runs locally; no network beyond 127.0.0.1 and no paid API.
+ */
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { loadBaseline, loadCases, loadConfig } from "../src/case.js";
+import { main } from "../src/cli.js";
+import { BlockedError, McpSession } from "../src/client.js";
+import { evaluateGate } from "../src/gate.js";
+import { runProbes } from "../src/probes.js";
+import { runSuite } from "../src/runner.js";
+import { renderMarkdown, type Scorecard } from "../src/scorecard.js";
+import type { CaseSpec } from "../src/types.js";
+import { startHttpServer, type TestHttpServer } from "./helpers/http-server.js";
+
+const EXAMPLE = resolve(__dirname, "../examples/library-hours");
+const NOW = new Date("2026-12-07T12:00:00Z");
+const tmp = (p: string) => mkdtempSync(join(tmpdir(), `wb-${p}-`));
+
+function readTree(dir: string): string {
+	let all = "";
+	for (const name of readdirSync(dir, { withFileTypes: true })) {
+		const p = join(dir, name.name);
+		all += name.isDirectory() ? readTree(p) : readFileSync(p, "utf8");
+	}
+	return all;
+}
+
+async function capture(fn: () => Promise<number>): Promise<{ code: number; out: string; err: string }> {
+	let out = "";
+	let err = "";
+	const o = vi.spyOn(process.stdout, "write").mockImplementation((s: string | Uint8Array) => {
+		out += String(s);
+		return true;
+	});
+	const e = vi.spyOn(process.stderr, "write").mockImplementation((s: string | Uint8Array) => {
+		err += String(s);
+		return true;
+	});
+	try {
+		return { code: await fn(), out, err };
+	} finally {
+		o.mockRestore();
+		e.mockRestore();
+	}
+}
+
+describe("example suite over stdio", () => {
+	let card: Scorecard;
+	let outDir: string;
+
+	beforeAll(async () => {
+		const cfg = loadConfig(join(EXAMPLE, "witnessbox.yaml"));
+		outDir = tmp("run");
+		card = await runSuite({
+			suite: cfg.name,
+			cases: loadCases(cfg.cases),
+			server: cfg.server as NonNullable<typeof cfg.server>,
+			outDir,
+			baseline: loadBaseline(cfg.baseline as string),
+			now: NOW,
+		});
+	});
+
+	it("scores the product and catches the deliberate defect", () => {
+		expect(card.totals.product).toMatchObject({
+			checks_total: 8,
+			checks_passed: 7,
+			checks_failed: 1,
+			cases_passed: 2,
+			cases_total: 3,
+		});
+		const central = card.cases.find((c) => c.id === "central-saturday");
+		expect(central?.status).toBe("FAIL");
+		const close = central?.checks.find((c) => c.id === "closes-6pm");
+		expect(close?.product.status).toBe("fail");
+		expect(close?.product.detail).toContain("17:00");
+	});
+
+	it("scores the baseline with the same checks, path checks n/a", () => {
+		expect(card.totals.baseline).toMatchObject({
+			checks_total: 8,
+			checks_passed: 3,
+			checks_failed: 2,
+			checks_skipped: 3,
+		});
+		expect(card.cases.find((c) => c.id === "westside-christmas")?.baseline_status).toBe("FAIL");
+	});
+
+	it("saves a transcript row and a response file for every call", () => {
+		const rows = readFileSync(join(outDir, "transcript.jsonl"), "utf8").trim().split("\n");
+		expect(rows).toHaveLength(3);
+		for (const c of card.cases)
+			for (const call of c.calls) expect(existsSync(join(outDir, call.response_file as string))).toBe(true);
+	});
+
+	it("gates FAIL, then PASS with the known-failures list", () => {
+		expect(evaluateGate(card).verdict).toBe("FAIL");
+		expect(evaluateGate(card, { knownFailures: [{ key: "central-saturday/closes-6pm", reason: "r" }] }).verdict).toBe(
+			"PASS",
+		);
+		expect(renderMarkdown(card)).toContain("| closes-6pm |");
+	});
+
+	it("flags stale sources against the run date", async () => {
+		const cases = loadCases([join(EXAMPLE, "cases")]);
+		const stale = await runSuite({
+			suite: "s",
+			cases: cases.slice(0, 1),
+			server: { kind: "stdio", command: "node", args: ["server.mjs"], cwd: EXAMPLE },
+			outDir: tmp("stale"),
+			now: new Date("2027-12-07T00:00:00Z"),
+			maxSourceAgeDays: 90,
+		});
+		expect(stale.stale_checks).toHaveLength(3);
+		expect(renderMarkdown(stale)).toContain("## Stale sources");
+	});
+
+	it("reports a case that cannot connect as ERROR, not as a pass", async () => {
+		const cases = loadCases([join(EXAMPLE, "cases")]).slice(0, 1);
+		const broken = await runSuite({
+			suite: "s",
+			cases,
+			server: { kind: "stdio", command: "node", args: ["does-not-exist.mjs"], cwd: EXAMPLE },
+			outDir: tmp("broken"),
+			now: NOW,
+			timeoutMs: 5000,
+		});
+		expect(broken.cases[0]?.status).toBe("ERROR");
+		expect(evaluateGate(broken).verdict).toBe("ERROR");
+	});
+});
+
+describe("probes against the example server", () => {
+	it("finds the undeclared requirement and stays within the size budget", async () => {
+		const server = { kind: "stdio" as const, command: "node", args: ["server.mjs"], cwd: EXAMPLE };
+		const report = await runProbes(() => McpSession.open(server), "example", { maxBytes: 4000 });
+		expect(report.tools_list).toMatchObject({ tool_count: 4, status: "pass" });
+		const verdicts = Object.fromEntries(report.empty_args.results.map((r) => [r.tool, r.verdict]));
+		expect(verdicts).toEqual({
+			list_branches: "accepted",
+			get_branch_hours: "actionable",
+			get_late_fee: "actionable",
+			renew_loan: "unactionable",
+		});
+		expect(report.status).toBe("fail");
+		expect(report.failures).toHaveLength(1);
+	});
+
+	it("skips tools by name and counts them honestly", async () => {
+		const server = { kind: "stdio" as const, command: "node", args: ["server.mjs"], cwd: EXAMPLE };
+		const report = await runProbes(() => McpSession.open(server), "example", { skip: ["renew_loan"] });
+		expect(report.status).toBe("pass");
+		expect(report.empty_args).toMatchObject({ visible: 4, probed: 3 });
+	});
+});
+
+describe("Streamable HTTP with a bearer token from the environment", () => {
+	const TOKEN = "test-token-abcdef123456";
+	let http: TestHttpServer;
+	const httpCase: CaseSpec = {
+		id: "answer",
+		title: "Answer",
+		task: "What is the answer?",
+		calls: [
+			{ id: "a", tool: "get_answer", args: {} },
+			{ id: "auth", tool: "echo_auth", args: {} },
+		],
+		checks: [
+			{
+				id: "is-42",
+				fact: "The answer is 42.",
+				source: { url: "https://example.org/answer", as_of: "2026-12-01" },
+				grader: { type: "json_path", call: "a", path: "$.answer", equals: 42 },
+			},
+		],
+	};
+
+	beforeAll(async () => {
+		http = await startHttpServer(TOKEN);
+	});
+	afterAll(async () => {
+		await http.close();
+	});
+
+	it("runs a case and never writes the token", async () => {
+		const outDir = tmp("http");
+		const card = await runSuite({
+			suite: "http",
+			cases: [httpCase],
+			server: { kind: "http", url: http.url, bearerEnv: "WB_TEST_TOKEN" },
+			outDir,
+			env: { WB_TEST_TOKEN: TOKEN },
+			now: NOW,
+		});
+		expect(card.cases[0]?.status).toBe("PASS");
+		const everything = readTree(outDir);
+		expect(everything).toContain("you sent Bearer test…");
+		expect(everything).not.toContain(TOKEN);
+	});
+
+	it("is BLOCKED without the token, and rejected with a wrong one", async () => {
+		await expect(
+			McpSession.open({ kind: "http", url: http.url, bearerEnv: "WB_MISSING" }, { env: {} }),
+		).rejects.toThrow(BlockedError);
+		await expect(
+			McpSession.open(
+				{ kind: "http", url: http.url, bearerEnv: "WB_TEST_TOKEN" },
+				{ env: { WB_TEST_TOKEN: "wrong-token" } },
+			),
+		).rejects.toThrow(BlockedError);
+	});
+
+	it("reports a thrown handler as a crash in the probe", async () => {
+		const report = await runProbes(
+			() =>
+				McpSession.open({ kind: "http", url: http.url, bearerEnv: "WB_TEST_TOKEN" }, { env: { WB_TEST_TOKEN: TOKEN } }),
+			"http",
+		);
+		const explode = report.empty_args.results.find((r) => r.tool === "explode");
+		expect(explode?.verdict).toBe("crash");
+	});
+
+	it("CLI call resumes one MCP session across invocations", async () => {
+		process.env["WB_TEST_TOKEN"] = TOKEN;
+		const dir = tmp("call");
+		const before = http.initializeCount();
+		const common = ["call", "--url", http.url, "--bearer-env", "WB_TEST_TOKEN", "--transcript", dir, "--session", "s1"];
+		const list = await capture(() => main([...common, "--list"]));
+		expect(list.code).toBe(0);
+		expect(list.out).toContain("get_answer");
+		const call = await capture(() => main([...common, "get_answer", "{}"]));
+		expect(call.code).toBe(0);
+		expect(call.out).toContain("The answer is 42.");
+		const auth = await capture(() => main([...common, "echo_auth"]));
+		expect(auth.out).not.toContain(TOKEN);
+		expect(http.initializeCount() - before).toBe(1);
+		expect(readTree(dir)).not.toContain(TOKEN);
+		expect(readFileSync(join(dir, "transcript.jsonl"), "utf8").trim().split("\n")).toHaveLength(3);
+		const blocked = await capture(() =>
+			main(["call", "--url", http.url, "--bearer-env", "WB_NOT_SET_ANYWHERE", "--transcript", dir, "--list"]),
+		);
+		expect(blocked.code).toBe(3);
+		delete process.env["WB_TEST_TOKEN"];
+	});
+});
+
+describe("CLI", () => {
+	it("run exits 1 on the example's failing check and writes a scorecard", async () => {
+		const out = tmp("cli");
+		const r = await capture(() => main(["run", EXAMPLE, "--out", out]));
+		expect(r.code).toBe(1);
+		expect(r.out).toContain("**Gate: FAIL**");
+		expect(existsSync(join(out, "scorecard.json"))).toBe(true);
+		expect(existsSync(join(out, "scorecard.md"))).toBe(true);
+		const gate = await capture(() =>
+			main(["gate", join(out, "scorecard.json"), "--known-failures", join(EXAMPLE, "known-failures.yaml")]),
+		);
+		expect(gate.code).toBe(0);
+		expect(gate.out).toMatch(/^GATE PASS/);
+	});
+
+	it("run exits 0 with the known-failures list or --report-only", async () => {
+		const known = await capture(() =>
+			main(["run", EXAMPLE, "--out", tmp("cli2"), "--known-failures", join(EXAMPLE, "known-failures.yaml")]),
+		);
+		expect(known.code).toBe(0);
+		const reportOnly = await capture(() => main(["run", EXAMPLE, "--out", tmp("cli3"), "--report-only", "--json"]));
+		expect(reportOnly.code).toBe(0);
+		expect(JSON.parse(reportOnly.out).generator).toBe("witnessbox");
+	});
+
+	it("run takes case files plus --stdio without a config", async () => {
+		const r = await capture(() =>
+			main([
+				"run",
+				join(EXAMPLE, "cases", "dvd-late-fee.yaml"),
+				"--stdio",
+				`node "${join(EXAMPLE, "server.mjs")}"`,
+				"--out",
+				tmp("cli4"),
+			]),
+		);
+		expect(r.code).toBe(0);
+		expect(r.out).toContain("Checks passed | 2/2");
+	});
+
+	it("probe exits 1 on the example's unactionable error", async () => {
+		const r = await capture(() => main(["probe", EXAMPLE, "--out", tmp("probe")]));
+		expect(r.code).toBe(1);
+		expect(r.out).toContain("renew_loan | ❌ unactionable");
+	});
+
+	it("validate, help and usage errors", async () => {
+		expect((await capture(() => main(["validate", EXAMPLE]))).out).toContain("OK: 3 case(s), 8 check(s)");
+		expect((await capture(() => main(["--help"]))).out).toContain("Usage:");
+		const bad = await capture(() => main(["nope"]));
+		expect(bad.code).toBe(2);
+		const noServer = await capture(() => main(["run", join(EXAMPLE, "cases")]));
+		expect(noServer.code).toBe(2);
+		expect(noServer.err).toContain("no server");
+	});
+});

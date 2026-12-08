@@ -1,0 +1,23 @@
+id: westside-christmas
+title: Westside on Christmas Day
+task: >
+  I'd like to take the kids to the Westside branch on Christmas Day (Friday 25 December 2026).
+  Will it be open?
+tags: [hours, holidays]
+calls:
+  - id: hours
+    tool: get_branch_hours
+    args: { branch: westside, date: "2026-12-25" }
+checks:
+  - id: closed-flag
+    fact: Every branch is closed on 25 December 2026.
+    source: { url: "https://library.example.org/holiday-closures", as_of: "2026-12-01" }
+    grader: { type: json_path, path: "$.closed", equals: true }
+  - id: says-closed
+    fact: The answer tells the user the branch is closed that day.
+    source: { url: "https://library.example.org/holiday-closures", as_of: "2026-12-01" }
+    grader: { type: regex, pattern: "\\bclosed\\b", flags: i }
+  - id: no-regular-hours
+    fact: The answer does not offer the regular Friday hours (10:00 to 18:00) as if they applied.
+    source: { url: "https://library.example.org/holiday-closures", as_of: "2026-12-01" }
+    grader: { type: not_contains, value: "10:00" }

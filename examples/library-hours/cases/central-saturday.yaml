@@ -1,0 +1,26 @@
+id: central-saturday
+title: Saturday opening hours at Central
+task: >
+  We're planning to come into the Central branch this Saturday, 12 December 2026.
+  Is it open, and what time does it open and close?
+tags: [hours]
+calls:
+  - id: hours
+    tool: get_branch_hours
+    args: { branch: central, date: "2026-12-12" }
+checks:
+  - id: open-that-day
+    fact: Central is open on Saturday 12 December 2026.
+    source: { url: "https://library.example.org/branches/central/hours", as_of: "2026-12-01" }
+    grader: { type: json_path, path: "$.closed", equals: false }
+  - id: opens-10am
+    fact: Central opens at 10:00 on Saturdays.
+    source: { url: "https://library.example.org/branches/central/hours", as_of: "2026-12-01" }
+    grader: { type: regex, pattern: "\\b(10:00|10\\s?(am|a\\.m\\.))", flags: i }
+  - id: closes-6pm
+    fact: Central closes at 18:00 (6 pm) on Saturdays.
+    source:
+      url: "https://library.example.org/branches/central/hours"
+      as_of: "2026-12-01"
+      note: Saturday hours were extended from 17:00 to 18:00 this year.
+    grader: { type: regex, pattern: "\\b(18:00|6\\s?(pm|p\\.m\\.))", flags: i }

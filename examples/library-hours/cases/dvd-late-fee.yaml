@@ -1,0 +1,17 @@
+id: dvd-late-fee
+title: Late fee for a DVD
+task: I returned a DVD four days late. How much do I owe?
+tags: [fees]
+calls:
+  - id: fee
+    tool: get_late_fee
+    args: { item_type: dvd, days_late: 4 }
+checks:
+  - id: fee-structured
+    fact: DVDs are charged $1.00 per day late, so four days is $4.00.
+    source: { url: "https://library.example.org/borrowing/fines", as_of: "2026-12-01" }
+    grader: { type: numeric, path: "$.fee", expected: 4, tolerance: 0.005 }
+  - id: fee-in-words
+    fact: The answer states the amount owed, $4.00.
+    source: { url: "https://library.example.org/borrowing/fines", as_of: "2026-12-01" }
+    grader: { type: numeric, pattern: "\\$\\s?(\\d+(?:\\.\\d{1,2})?)", expected: 4, tolerance: 0.005 }

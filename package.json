@@ -1,0 +1,64 @@
+{
+	"name": "witnessbox",
+	"version": "0.1.0",
+	"description": "Put your MCP server on the stand: real cases, sourced checks, scored side by side with a plain-model baseline.",
+	"license": "MIT",
+	"author": "John Giannantonio",
+	"type": "module",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/jgiannantonio/witnessbox.git"
+	},
+	"homepage": "https://github.com/jgiannantonio/witnessbox#readme",
+	"bugs": {
+		"url": "https://github.com/jgiannantonio/witnessbox/issues"
+	},
+	"keywords": [
+		"mcp",
+		"model-context-protocol",
+		"evaluation",
+		"eval",
+		"testing",
+		"llm",
+		"ci"
+	],
+	"engines": {
+		"node": ">=20"
+	},
+	"bin": {
+		"witnessbox": "dist/cli.js"
+	},
+	"main": "dist/index.js",
+	"types": "dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		}
+	},
+	"files": [
+		"dist",
+		"README.md",
+		"LICENSE",
+		"CHANGELOG.md"
+	],
+	"scripts": {
+		"build": "tsc -p tsconfig.build.json",
+		"typecheck": "tsc -p tsconfig.json --noEmit",
+		"test": "vitest run",
+		"lint": "biome check .",
+		"lint:fix": "biome check --write .",
+		"example": "node dist/cli.js run examples/library-hours --report-only",
+		"prepare": "npm run build"
+	},
+	"dependencies": {
+		"@modelcontextprotocol/sdk": "^1.32.2",
+		"yaml": "^2.9.1"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.6.10",
+		"@types/node": "^20.19.43",
+		"typescript": "^7.0.2",
+		"vitest": "^4.1.12"
+	}
+}

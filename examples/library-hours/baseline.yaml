@@ -1,0 +1,14 @@
+# A baseline answer file: what a plain model (no MCP server) answered for each case's task.
+# These answers are hand-written samples that show the format. In a real suite, paste the answers
+# you recorded from a frontier model (with web search, if that is your comparison), unedited.
+label: Sample baseline (hand-written, illustrates the format)
+recorded_at: "2026-12-07"
+notes: Each answer is the model's full reply to the case's task, pasted unedited.
+answers:
+  central-saturday: |
+    Yes. The Central branch is open on Saturday, 12 December 2026, from 10 am to 6 pm.
+  westside-christmas: |
+    Most public libraries close on public holidays, so it is worth checking first. Westside's
+    regular Friday hours are 10:00 to 18:00.
+  dvd-late-fee: |
+    Late DVDs are typically charged per day. At $1.00 a day, four days comes to $4.00.

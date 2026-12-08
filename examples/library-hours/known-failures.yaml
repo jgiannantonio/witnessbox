@@ -1,0 +1,5 @@
+# Failures the team has accepted for now. With --known-failures, only NEW failures fail the gate,
+# and a listed failure that starts passing is reported so it can be taken off this list.
+known_failures:
+  - key: central-saturday/closes-6pm
+    reason: Saturday hours data not yet updated for this year's extension.

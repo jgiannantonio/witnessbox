@@ -1,0 +1,12 @@
+# Example suite. Everything here is fictional and runs offline: the server is ./server.mjs.
+name: library-hours
+server:
+  stdio:
+    command: node
+    args: [server.mjs]
+cases: cases
+baseline: baseline.yaml
+# Flag any check whose source was last read more than this many days before the run.
+max_source_age_days: 3650
+probe:
+  max_bytes: 4000
