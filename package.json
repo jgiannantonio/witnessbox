@@ -1,7 +1,7 @@
 {
 	"name": "witnessbox",
-	"version": "0.1.0",
-	"description": "Put your MCP server on the stand: real cases, sourced checks, scored side by side with a plain-model baseline.",
+	"version": "0.2.0",
+	"description": "Put your product on the stand: evaluate MCP servers, HTTP APIs, chatbots, agents and decision models on real cases with sourced, dated facts, side by side with baselines.",
 	"license": "MIT",
 	"author": "John Giannantonio",
 	"type": "module",
@@ -17,6 +17,10 @@
 		"mcp",
 		"model-context-protocol",
 		"evaluation",
+		"evals",
+		"rag",
+		"agents",
+		"calibration",
 		"eval",
 		"testing",
 		"llm",
@@ -49,6 +53,7 @@
 		"lint": "biome check .",
 		"lint:fix": "biome check --write .",
 		"example": "node dist/cli.js run examples/library-hours --report-only",
+		"example:http-faq": "node dist/cli.js run examples/http-faq --report-only",
 		"prepare": "npm run build"
 	},
 	"dependencies": {

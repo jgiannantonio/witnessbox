@@ -15,9 +15,14 @@ npm test             # Vitest, including end-to-end tests against the example se
 npm run build
 ```
 
-The tests run fully offline: the end-to-end suite starts `examples/library-hours/server.mjs` over
-stdio and a throwaway Streamable HTTP server on 127.0.0.1. Never add a test that calls a paid API
-or the public network; the LLM judge is tested with a fake `fetch`.
+The tests run fully offline: they start the example servers (stdio MCP, and plain HTTP on
+127.0.0.1:4319 / 4320), throwaway HTTP servers on random local ports, and a tiny node script for the
+command adapter. Never add a test that calls a paid API or the public network; the LLM judge is
+tested with a fake `fetch`, the http_judge with a local server.
+
+New target adapters implement the `Target` interface in `src/targets/adapter.ts` (return the
+requests made as call outcomes, plus a `Subject` for the graders) and need a local test server or
+script, never a real service.
 
 ## Guidelines
 

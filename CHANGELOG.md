@@ -4,6 +4,47 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-08
+
+Witnessbox now evaluates any product, not only MCP servers. Not yet published to npm.
+
+### Added
+
+- Target adapters. A suite lists `targets:`, each scored with the same checks and shown side by
+  side (any number of columns):
+  - `mcp`: stdio or Streamable HTTP, scripted tool calls (as before).
+  - `http`: any JSON or text endpoint (REST APIs, RAG services, chatbots, OpenAI-compatible chat
+    endpoints, decision models). Method, URL, headers, a body template with `{{task}}` and
+    `{{vars.<name>}}`, and an optional JSON-path `extract`.
+  - `command`: any local CLI or script, case input through argv placeholders and/or stdin, stdout
+    as the answer, optional JSON `extract`, timeout. No shell.
+  - `file`: recorded answers. A baseline is now just another target.
+- `gate:` picks the one target the CI gate judges (default: the first); `--gate-target`,
+  `--target` (run a subset), and `--command "<cmd>"` as a quick product target.
+- `start:` processes (e.g. the local server under test), started before the run and stopped after,
+  with a `wait_for` readiness URL.
+- `${NAME}` env references in URLs, headers and command/server env. Every referenced variable is
+  redacted from all output; an unset one blocks the run (exit 3).
+- Case `vars` for request and command templates; `calls` is optional (only MCP targets read it).
+- `probability` grader for probabilistic and decision products (a yes/no probability or a label
+  map), with per-target calibration metrics: accuracy at the threshold, Brier score, a 5-bucket
+  reliability table and expected calibration error.
+- `http_judge` grader (off unless `--http-judge`): asks any HTTP classifier a yes/no question about
+  the answer and passes on P(yes) at a threshold. Configured once per suite under `http_judge:`.
+- `witnessbox record`: run one live target over the cases and save its answers as a file target.
+- Examples: `examples/http-faq` (an HTTP bot vs its next release as a CLI vs recorded answers) and
+  `examples/decision-engine` (triage with probability checks and calibration; http_judge), both
+  offline.
+
+### Changed
+
+- Scorecard JSON is version 2: `targets`, per-target `totals`, per-check `results` keyed by target
+  name, optional `calibration`. `witnessbox gate` still reads version-1 scorecards.
+- Markdown scorecard columns are target names; the gate line names the gated target.
+- The `server:` + `baseline:` config keys and `--stdio` / `--url` / `--baseline` keep working as
+  shorthand for targets named `product` and `baseline`.
+- `probe` and `call` say plainly that they are MCP-only and pick the suite's MCP target.
+
 ## [0.1.0] - 2026-12-07
 
 First release (not yet published to npm).
