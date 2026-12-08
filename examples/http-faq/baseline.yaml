@@ -1,0 +1,10 @@
+# Recorded answers: what a plain model (no access to the library's data) said for each case's task.
+# These answers are hand-written samples that show the format; they are not output from a real model.
+label: Sample baseline (hand-written, illustrates the format)
+recorded_at: "2026-12-07"
+answers:
+  borrow-limit: |
+    Most public libraries let adults borrow around 20 items at once, usually for three weeks.
+    Check your library's website for its exact limits.
+  dvd-late-fee: |
+    DVD late fees are often about $1.00 a day, so four days would be roughly $4.00.

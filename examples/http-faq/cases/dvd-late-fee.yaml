@@ -1,0 +1,15 @@
+id: dvd-late-fee
+title: Late fee for a DVD
+task: I returned a DVD four days late. How much do I owe?
+checks:
+  - id: owes-4
+    fact: DVDs are charged $1.00 per day late, so four days is $4.00.
+    source:
+      url: "https://library.example.org/borrowing/fines"
+      as_of: "2026-12-01"
+      note: The DVD fee rose from $0.50 to $1.00 a day this year.
+    grader: { type: numeric, pattern: "\\$\\s?(\\d+(?:\\.\\d{1,2})?)", expected: 4, tolerance: 0.005 }
+  - id: not-old-rate
+    fact: The answer does not quote last year's $0.50 daily rate.
+    source: { url: "https://library.example.org/borrowing/fines", as_of: "2026-12-01" }
+    grader: { type: not_contains, value: "$0.50" }

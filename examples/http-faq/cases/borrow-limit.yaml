@@ -1,0 +1,12 @@
+id: borrow-limit
+title: How much can I borrow, and for how long?
+task: How many items can I borrow at once with an adult card, and how long can I keep them?
+checks:
+  - id: thirty-items
+    fact: An adult card can borrow up to 30 items at a time.
+    source: { url: "https://library.example.org/borrowing/limits", as_of: "2026-12-01" }
+    grader: { type: regex, pattern: "\\b30\\b" }
+  - id: three-weeks
+    fact: The standard loan period is 21 days.
+    source: { url: "https://library.example.org/borrowing/limits", as_of: "2026-12-01" }
+    grader: { type: regex, pattern: "\\b(21 days|three weeks|3 weeks)\\b", flags: i }

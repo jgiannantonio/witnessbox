@@ -1,0 +1,29 @@
+# Example suite for a non-MCP product. Everything is fictional and runs offline.
+# Three targets answer the same cases; the gate judges faq-bot only.
+name: http-faq
+
+# Started before the first case, stopped after the last.
+start:
+  - argv: [node, bot.mjs, serve]
+    wait_for: http://127.0.0.1:4319/health
+
+targets:
+  - name: faq-bot # the live product: any HTTP endpoint
+    label: Live FAQ bot over HTTP
+    http:
+      url: http://127.0.0.1:4319/ask
+      method: POST
+      body: { question: "{{task}}" }
+      extract: $.answer
+  - name: faq-next # the next release: any local command
+    label: Next release, run as a CLI
+    command:
+      argv: [node, bot.mjs, ask, --next]
+      stdin: "{{task}}"
+      timeout_ms: 10000
+  - name: baseline # recorded answers from a plain model
+    file: baseline.yaml
+
+gate: faq-bot
+cases: cases
+max_source_age_days: 3650
