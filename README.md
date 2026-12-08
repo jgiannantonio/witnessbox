@@ -1,300 +1,599 @@
 # Witnessbox
 
-Put your MCP server on the stand: real cases, sourced checks, scored side by side with a plain-model baseline.
+**Put your product on the stand.**
 
-Witnessbox is a small TypeScript CLI and library for evaluating [Model Context Protocol](https://modelcontextprotocol.io) servers on realistic user tasks. Each case is a task a real user would bring, the tool calls your server makes for it, and a list of checks. Every check states one expected fact, the source URL that fact comes from, and the date someone last read that source. Witnessbox calls your server, saves every response, grades each check, and can grade a recorded answer from a plain model (no MCP server) with the same checks so you can see whether your server actually beats the baseline.
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-It also ships schema-conformance probes that need no cases: a tools/list size budget, an empty-args sweep, and error-shape checks.
+Witnessbox evaluates any AI product on real customer cases. Each check states one fact, the source
+URL it comes from and the date someone last read that source. Witnessbox puts the same cases to
+your product and to any number of other targets (a plain frontier-model baseline, last week's
+release, a competitor) and scores them side by side. A CI gate fails the build only on new failures.
 
-Status: 0.1.0, early. Not yet published to npm.
+It works with MCP servers (stdio or Streamable HTTP), any HTTP API (REST, RAG services, chatbots,
+OpenAI-compatible chat endpoints, decision models), any local command or script, and recorded
+answers. It has two runtime dependencies (the MCP SDK and `yaml`) and calls no model unless you
+point it at one.
+
+Status: 0.2.0, early. **Not yet published to npm.** Use it from a clone (below). Once published,
+`npx witnessbox ...` will work without cloning.
 
 ## Why
 
-Test counts say little about whether a tool server gives users correct answers. A server can pass thousands of unit tests and still tell a user the wrong closing time, because the tests check code paths while the user cares about facts. Witnessbox scores the facts:
+- **Judge AI by its answers, not by test counts.** A product can pass thousands of unit tests and
+  still tell a customer the wrong closing time. Witnessbox grades the facts the customer receives.
+- **Real cases with sourced, dated facts.** Write cases from tasks real users bring. A check with no
+  primary source is only an opinion. Facts go stale, so Witnessbox flags checks whose source has not
+  been re-read recently.
+- **Compare against a plain model.** If a frontier model with no access to your data answers your
+  cases as well as your product does, you should know. Score both with the same checks.
+- **Evidence before verdicts.** Every request and response is saved, redacted, before it is graded.
+  Every pass and every fail traces back to a payload.
 
-- **Real cases, not synthetic prompts.** Write cases from tasks your users actually bring. When a human has to correct an answer by hand, that correction becomes a check.
-- **Every expected fact has a source and a date.** Facts go stale: hours change, prices change, policies change. A check without a primary source is an opinion. Witnessbox flags checks whose source has not been re-read recently.
-- **Compare against a plain-model baseline.** If a frontier model with web search answers your cases as well as your server does, that is worth knowing. Record its answers once and score them with the same checks.
-- **Evidence over verdicts.** Every call is saved (transcript plus full response file) before it is judged, so every pass and fail can be traced to a payload.
-
-## Quickstart
+## Quickstart (60 seconds, from a clone)
 
 Requires Node 20 or newer.
 
 ```sh
 git clone https://github.com/jgiannantonio/witnessbox.git && cd witnessbox
-npm install          # also builds dist/
-npx witnessbox run examples/library-hours
+npm install                                # also builds dist/
+npx witnessbox run examples/http-faq       # runs offline, exits 1 on purpose
 ```
 
-The example suite runs fully offline: `examples/library-hours/server.mjs` is a tiny fictional library-hours MCP server with one deliberately wrong answer (it still serves last year's Saturday closing time). The run prints a scorecard like this (abridged) and exits 1 because of that failing check:
+`examples/http-faq` is a tiny fictional library FAQ bot. It is a plain HTTP endpoint, not an MCP
+server. Witnessbox starts the bot, puts two cases to three targets, then stops it:
+
+- `faq-bot`: the live bot over HTTP. This is the gated target.
+- `faq-next`: its next release, run as a CLI.
+- `baseline`: recorded answers.
+
+The live bot still quotes last year's DVD fee, so the gate fails. Real output (abridged):
 
 ```text
-| | Product | Baseline |
-|---|---|---|
-| Cases passed | 2/3 | 2/3 |
-| Checks passed | 7/8 | 3/5 |
-| Checks failed | 1 | 2 |
-| Checks n/a or skipped | 0 | 3 |
+# Witnessbox scorecard: http-faq
 
-**Gate: FAIL** (1 failing check(s) not in the known-failures list)
-- New failures: central-saturday/closes-6pm
+- Targets:
+  - **faq-bot** (http, gated): `http: POST http://127.0.0.1:4319/ask`, Live FAQ bot over HTTP
+  - **faq-next** (command): `command: node bot.mjs ask --next`, Next release, run as a CLI
+  - **baseline** (file): `file: baseline.yaml`, Sample baseline (hand-written, illustrates the format), recorded 2026-12-07
 
-## central-saturday: Saturday opening hours at Central
+| | faq-bot | faq-next | baseline |
+|---|---|---|---|
+| Cases passed | 1/2 | 2/2 | 1/2 |
+| Checks passed | 2/4 | 4/4 | 3/4 |
+| Checks failed | 2 | 0 | 1 |
+| Checks n/a or skipped | 0 | 0 | 0 |
 
-Product **FAIL**, baseline PASS
+**Gate: FAIL** for faq-bot (2 failing check(s) not in the known-failures list)
+- New failures: dvd-late-fee/owes-4, dvd-late-fee/not-old-rate
 
-| Check | Expected fact | Source (as of) | Product | Baseline |
-|---|---|---|---|---|
-| open-that-day | Central is open on Saturday 12 December 2026. | [library.example.org](https://library.example.org/branches/central/hours) (2026-12-01) | ✅ pass | ➖ n/a |
-| opens-10am | Central opens at 10:00 on Saturdays. | [library.example.org](https://library.example.org/branches/central/hours) (2026-12-01) | ✅ pass | ✅ pass |
-| closes-6pm | Central closes at 18:00 (6 pm) on Saturdays. | [library.example.org](https://library.example.org/branches/central/hours) (2026-12-01) | ❌ fail | ✅ pass |
+## dvd-late-fee: Late fee for a DVD
+
+faq-bot **FAIL**, faq-next PASS, baseline PASS
+
+> I returned a DVD four days late. How much do I owe?
+
+| Check | Expected fact | Source (as of) | faq-bot | faq-next | baseline |
+|---|---|---|---|---|---|
+| owes-4 | DVDs are charged $1.00 per day late, so four days is $4.00. | [library.example.org](https://library.example.org/borrowing/fines) (2026-12-01) | ❌ fail | ✅ pass | ✅ pass |
+| not-old-rate | The answer does not quote last year's $0.50 daily rate. | [library.example.org](https://library.example.org/borrowing/fines) (2026-12-01) | ❌ fail | ✅ pass | ✅ pass |
 
 Why:
-- closes-6pm product: /\b(18:00|6\s?(pm|p\.m\.))/ not found in: Central is open 10:00 to 17:00 on Saturday 2026-12-12. …
+- owes-4 faq-bot: found 0.5, 10, 2, expected 4 ±0.005
+- not-old-rate faq-bot: contains "$0.50": …DVDs are charged $0.50 per day late, capped at $10.00. For 4 d…
 ```
 
-Each run writes a directory (default `.witnessbox/runs/<timestamp>/`, or `--out <dir>`) containing:
+Each run writes a directory (default `.witnessbox/runs/<timestamp>/`, or `--out <dir>`) containing
+`scorecard.md`, `scorecard.json`, `transcript.jsonl` (one row per request) and `responses/`
+(every full response, redacted).
 
-- `scorecard.md` and `scorecard.json`
-- `transcript.jsonl`: one row per call (case, call id, tool, args, ok/error, elapsed ms, response size, response file)
-- `responses/NNNN-<case>-<call>.json`: the full, redacted tools/call result
+There are two more offline examples:
 
-Try the probes too:
+```sh
+npx witnessbox run examples/library-hours                                  # an MCP server (stdio) vs a recorded baseline
+TYPESAFE_API_KEY=mock-key npx witnessbox run examples/decision-engine      # probability checks + calibration (local mock)
+```
+
+## Test your own product
+
+A suite is a directory that holds a `witnessbox.yaml` and a `cases/` folder. List one or more
+`targets`. Each target has a `name` and exactly one of `mcp`, `http`, `command` or `file`. All
+targets get the same cases and the same checks. The gate judges one target: the one named in
+`gate:`, or the first target if `gate:` is not set.
+
+```yaml
+name: my-product
+cases: cases                 # a directory, or a list of files/directories
+gate: product                # optional; default: the first target
+known_failures: known-failures.yaml   # optional
+max_source_age_days: 90      # optional, default 90
+targets:
+  - name: product
+    # ...one of the adapters below
+```
+
+Inside templates, `{{task}}`, `{{id}}`, `{{title}}` and `{{vars.<name>}}` come from the case.
+Secrets are written as `${ENV_NAME}`. These are allowed only in URLs, headers and command or server
+env. Their values are read at run time and never written anywhere (see [Security](#security)).
+
+Check a suite without running it: `npx witnessbox validate <suite-dir>`.
+
+### MCP server over stdio
+
+```yaml
+targets:
+  - name: product
+    mcp:
+      stdio:
+        command: node
+        args: [dist/server.js]
+        # cwd: .               relative to witnessbox.yaml
+        # env: { API_KEY: "${MY_API_KEY}" }
+```
+
+An MCP target runs each case's scripted `calls:` on a fresh session. The 0.1.0 `server:` key still
+works as shorthand for a target named `product`.
+
+### MCP server over Streamable HTTP, bearer token from env
+
+```yaml
+targets:
+  - name: product
+    mcp:
+      http:
+        url: https://mcp.example.com/mcp
+        bearer_env: MY_SERVER_TOKEN     # sends Authorization: Bearer <value of $MY_SERVER_TOKEN>
+        headers: { X-Tenant: "${MY_TENANT}" }
+```
+
+If the token is missing or rejected, the run stops as BLOCKED (exit 3). It is never scored as a
+failure.
+
+### Any HTTP API (REST, RAG, chatbot)
+
+```yaml
+targets:
+  - name: product
+    http:
+      url: https://api.example.com/v1/ask
+      method: POST                      # default: POST with a body, GET without
+      headers: { Authorization: "Bearer ${API_TOKEN}" }
+      body: { question: "{{task}}", locale: "{{vars.locale}}" }
+      extract: $.answer                 # optional; without it the whole body is the answer
+      # timeout_ms: 60000
+```
+
+- A JSON body is sent as `application/json`.
+- A string `body` is sent as-is.
+- Placeholders in the URL are URL-encoded.
+- A non-2xx status, or an `extract` path that matches nothing, fails that case's checks.
+- Path graders (`json_path`, `numeric` with `path`, `probability`) read the full JSON response.
+
+### OpenAI-compatible chat endpoint (a plain-model baseline, live)
+
+```yaml
+  - name: frontier
+    http:
+      url: https://api.openai.com/v1/chat/completions
+      headers: { Authorization: "Bearer ${OPENAI_API_KEY}" }
+      body:
+        model: gpt-4o
+        messages: [{ role: user, content: "{{task}}" }]
+      extract: $.choices[0].message.content
+```
+
+The same template works for any server that speaks this shape. To make the comparison reproducible,
+run the model once with `witnessbox record` and compare against the saved answers (see
+[Baselines](#baselines-and-n-way-comparison)). Witnessbox ships no LLM SDK. This adapter is the
+whole integration.
+
+### Any local command or script (agents, Python, other languages)
+
+```yaml
+  - name: agent
+    command:
+      argv: [python3, agent.py, --question, "{{task}}"]   # no shell; argv[0] cannot be a placeholder
+      # stdin: "{{task}}"            or pass the input on stdin
+      # extract: $.answer            if stdout is JSON
+      # env: { MODEL_KEY: "${MODEL_KEY}" }
+      timeout_ms: 30000
+```
+
+Stdout is the answer. A non-zero exit or a timeout fails the case's checks. The command gets only
+`PATH`, `HOME`, `USER`, `LANG`, `TMPDIR` and `NODE_OPTIONS` from your environment, plus the vars you
+list in `env`. For a quick one-off run with no config file, the task arrives on stdin:
+
+```sh
+npx witnessbox run cases/ --command "node my-agent.mjs"
+```
+
+### Recorded answers
+
+```yaml
+  - name: baseline
+    file: baseline.yaml
+```
+
+```yaml
+# baseline.yaml
+label: Frontier model, no tools
+model: <model name and settings>
+recorded_at: "2026-12-07"
+answers:
+  dvd-late-fee: |
+    DVD late fees are often about $1.00 a day, so four days would be roughly $4.00.
+```
+
+### Starting your product for the run
+
+`start:` launches processes before the first case and stops them after the last. `examples/http-faq`
+uses it:
+
+```yaml
+start:
+  - argv: [node, bot.mjs, serve]
+    wait_for: http://127.0.0.1:4319/health    # polled until it answers (default timeout 15 s)
+```
+
+## Writing good cases
+
+A case is one realistic task, in the user's words, plus the facts a correct answer must contain or
+must not contain. Use one YAML or JSON file per case.
+
+```yaml
+id: dvd-late-fee                  # unique across the suite
+title: Late fee for a DVD
+task: I returned a DVD four days late. How much do I owe?    # what every target is asked
+vars: { item: dvd, days: 4 }      # optional, for {{vars.*}} in request templates
+# calls: [...]                    # MCP targets only: the tool calls to make, in order
+checks:
+  - id: owes-4
+    fact: DVDs are charged $1.00 per day late, so four days is $4.00.
+    source:
+      url: "https://library.example.org/borrowing/fines"
+      as_of: "2026-12-01"         # the day someone last read this source
+      note: The DVD fee rose from $0.50 to $1.00 a day this year.
+    grader: { type: numeric, pattern: "\\$\\s?(\\d+(?:\\.\\d{1,2})?)", expected: 4, tolerance: 0.005 }
+  - id: not-old-rate              # a must-not-say check
+    fact: The answer does not quote last year's $0.50 daily rate.
+    source: { url: "https://library.example.org/borrowing/fines", as_of: "2026-12-01" }
+    grader: { type: not_contains, value: "$0.50" }
+```
+
+Guidelines:
+
+- **One fact per check.** Then a failure tells you exactly what is wrong.
+- **Source every fact from a primary source**, such as the policy page or the price list. Set
+  `as_of` to the day you read it.
+- **Watch for staleness.** A check whose source is older than `max_source_age_days` is flagged in
+  the scorecard. Re-read the source, then update the fact and the date.
+- **Add must-not-say checks for known wrong answers**, such as an old price, a discontinued product
+  or a competitor's policy. A `not_contains` check never passes on a failed request.
+- **Turn every hand-corrected answer into a case.**
+
+The loader rejects broken cases at load time, so they can never pass silently. Each check needs a
+`fact`, an http(s) `source.url`, an `as_of` date and a `grader`. Ids must be unique. Regexes and
+JSONPaths are compiled at load. A case passes only when every graded check passes.
+
+## Graders
+
+All graders are deterministic except the two judges, which are off by default.
+
+| Type | Options | Reads | On a text-only answer |
+|---|---|---|---|
+| `contains` | `value`, `case_sensitive` (default false) | answer text | graded |
+| `not_contains` | `value`, `case_sensitive` | answer text | graded |
+| `regex` | `pattern`, `flags` | answer text | graded |
+| `numeric` | `expected`, `tolerance` / `tolerance_pct`, one of `pattern` (first capture group) or `path` | text or JSON | `pattern` form only |
+| `json_path` | `path` + one of `equals`, `one_of`, `matches`, `exists`; `match: any \| all` | response JSON | n/a |
+| `tool_ok` | | MCP call result | n/a |
+| `probability` | `path`, `expected` (true/false or a label), `threshold` (default 0.5) | response JSON | n/a |
+| `llm_judge` | `rubric` | answer text | graded when `--judge` |
+| `http_judge` | `question`, `expected` (default true), `threshold` | answer text | graded when `--http-judge` |
+
+- Every grader accepts an optional `call` that names one MCP call to read.
+- "n/a" checks are left out of that target's denominator.
+- If a request fails, the checks that read it fail.
+- The JSONPath support is a deliberate subset: `$`, `.name`, `['name']`, `[n]`, `[*]`, and filters
+  such as `[?(@.day == 'Sat')]`. Anything outside the subset is rejected at load.
+
+**llm_judge** runs only with `--judge` and when `WITNESSBOX_JUDGE_API_KEY` and
+`WITNESSBOX_JUDGE_MODEL` are set. It calls any OpenAI-compatible endpoint
+(`WITNESSBOX_JUDGE_BASE_URL`). Judges cost money and can be wrong. Prefer a deterministic grader
+whenever one can express the fact.
+
+## Baselines and N-way comparison
+
+A suite can list any number of targets, for example the product, last release, a live model API and
+recorded answers. Each target gets a column, and only the gated target can fail the build. The
+http-faq output above is a 3-way comparison: HTTP vs command vs file.
+
+- `--target a,b` runs only some targets.
+- `--gate-target <name>` gates a different target.
+- `--baseline answers.yaml` adds a file target named `baseline`.
+
+`witnessbox record` runs one live target once and saves its answers in the baseline format. Later
+comparisons are then reproducible and free:
+
+```console
+$ npx witnessbox record examples/http-faq --target faq-next --out /tmp/rec.yaml --label "Next release (recorded)"
+  recorded borrow-limit
+  recorded dvd-late-fee
+Recorded 2 of 2 answer(s) to /tmp/rec.yaml
+
+$ cat /tmp/rec.yaml
+label: Next release (recorded)
+recorded_at: 2026-12-08
+notes: "Recorded by witnessbox 0.2.0 from target faq-next (command: node bot.mjs ask --next)."
+answers:
+  borrow-limit: With an adult card you can borrow up to 30 items at a time. Most loans last 21 days and can be renewed twice online.
+  dvd-late-fee: DVDs are charged $1.00 per day late, capped at $10.00. For 4 day(s) that is $4.00.
+
+$ npx witnessbox run examples/http-faq --target faq-bot --baseline /tmp/rec.yaml
+| | faq-bot | baseline |
+|---|---|---|
+| Cases passed | 1/2 | 2/2 |
+| Checks passed | 2/4 | 4/4 |
+...
+```
+
+The sample baselines in `examples/` are hand-written to show the format. They are not output from a
+real model.
+
+## Testing a decision engine (e.g. Jev)
+
+Some products return typed decisions with probabilities instead of prose. Jev, TypeSafe's
+"System One" model, is one example. It takes a `state` and named `questions` (`choice`, `noul`
+for yes/no, `score`) and returns `answers` with probabilities. Witnessbox evaluates this kind of
+product with the generic `http` adapter and the `probability` grader. There is no vendor-specific
+code.
+
+> **Caveat.** The Jev recipe below was written from TypeSafe's public docs
+> ([quickstart](https://docs.typesafe.ai/introduction/quickstart),
+> [announcement](https://typesafe.ai/blog/introducing-system-one-models-and-jev)) and **has not been
+> run against the live API**. The runnable example uses `examples/decision-engine/mock-decision-api.mjs`,
+> a local **mock of the documented request and response shape**. Its numbers come from keyword rules,
+> not from Jev. Witnessbox is not affiliated with or endorsed by TypeSafe.
+
+### a) Evaluate a decision product (or the decision model itself)
+
+The case `task` becomes the `state`. The checks read the probabilities:
+
+```yaml
+targets:
+  - name: triage
+    http:
+      url: https://api.typesafe.ai/v1/systemone     # the example uses http://127.0.0.1:4320/v1/systemone (the mock)
+      headers: { Authorization: "Bearer ${TYPESAFE_API_KEY}" }
+      body:
+        model: jev-latest
+        state: "{{task}}"
+        questions:
+          department:
+            type: choice
+            instructions: Which team should handle this support ticket?
+            criteria: { billing: "invoices, charges, refunds", technical: "errors, crashes, login problems", sales: "pricing, plans, upgrades" }
+          is_urgent: { type: noul, instructions: Is the customer blocked right now? }
+          frustration: { type: score, instructions: How frustrated is the customer?, criteria: [calm, frustrated, angry] }
+```
+
+```yaml
+checks:
+  - id: routed-to-billing          # expected label of a probability map
+    fact: Duplicate charges are handled by the billing team.
+    source: { url: "https://support.example.com/policies/routing", as_of: "2026-12-01" }
+    grader: { type: probability, path: "$.answers.department.probabilities", expected: billing }
+  - id: not-urgent                 # a yes/no probability
+    fact: A refund request with no service impact is not urgent.
+    source: { url: "https://support.example.com/policies/urgency", as_of: "2026-12-01" }
+    grader: { type: probability, path: "$.answers.is_urgent.noul", expected: false }
+  - id: angry                      # a score's level probabilities ("0", "1", "2")
+    fact: Repeated failures in capitals read as angry.
+    source: { url: "https://support.example.com/policies/tone", as_of: "2026-12-01" }
+    grader: { type: probability, path: "$.answers.frustration.probabilities", expected: "2" }
+```
+
+A `probability` check passes when the probability of the expected outcome is at least `threshold`
+(default 0.5). Every target with probability checks also gets calibration metrics:
+
+- accuracy at the threshold;
+- the **Brier score** (mean squared error of the probabilities; 0 is perfect);
+- a 5-bucket **reliability table**;
+- the **expected calibration error** (ECE).
+
+A label map contributes one point per label (one-vs-rest).
+
+Real output of `TYPESAFE_API_KEY=mock-key npx witnessbox run examples/decision-engine` against the
+mock (abridged; exits 1). The mock does not know the word "froze", so one ticket is misrouted:
+
+```text
+| | triage |
+|---|---|
+| Cases passed | 3/4 |
+| Checks passed | 8/10 |
+| Checks failed | 2 |
+| Checks n/a or skipped | 0 |
+
+**Gate: FAIL** for triage (2 failing check(s) not in the known-failures list)
+- New failures: checkout-crash/routed-to-technical, checkout-crash/urgent
+...
+Why:
+- routed-to-technical triage: P(technical) = 0.33 at threshold 0.5; most likely: billing
+- urgent triage: P = 0.06 at threshold 0.5, expected true
+...
+## Calibration
+
+| | triage |
+|---|---|
+| Probability checks | 9 |
+| Accuracy | 78% (7/9) |
+| Brier score | 0.102 |
+| ECE | 0.088 |
+| Points | 19 |
+
+Reliability, triage:
+
+| Predicted | Points | Mean predicted | Observed |
+|---|---|---|---|
+| 0.0–0.2 | 10 | 0.06 | 0.10 |
+| 0.2–0.4 | 4 | 0.32 | 0.25 |
+| 0.4–0.6 | 0 |  |  |
+| 0.6–0.8 | 2 | 0.68 | 1.00 |
+| 0.8–1.0 | 3 | 0.88 | 1.00 |
+```
+
+### b) Use a decision API as a yes/no judge (`http_judge`)
+
+`http_judge` sends the answer under test to any HTTP classifier, together with a yes/no question. It
+reads P(yes) with a JSON path and passes at or above the threshold. Configure it once per suite. It
+is **off unless you pass `--http-judge`**, and it blocks (exit 3) if its token variable is unset.
+
+```yaml
+http_judge:
+  url: https://api.typesafe.ai/v1/systemone          # the example uses the local mock
+  headers: { Authorization: "Bearer ${TYPESAFE_API_KEY}" }
+  body:
+    model: jev-latest
+    state: "{{answer}}"                               # also available: {{question}}, {{task}}, {{fact}}
+    questions: { verdict: { type: noul, instructions: "{{question}}" } }
+  probability: $.answers.verdict.noul
+  threshold: 0.5
+```
+
+```yaml
+    grader: { type: http_judge, question: Does the reply apologise or say sorry to the customer? }
+    grader: { type: http_judge, question: Does the reply blame the customer?, expected: false }
+```
+
+Real output of `TYPESAFE_API_KEY=mock-key npx witnessbox run examples/decision-engine/judge --http-judge`
+(abridged; exits 1). Without `--http-judge`, the three judge checks show as skipped.
+
+```text
+| | drafted-replies |
+|---|---|
+| Cases passed | 1/2 |
+| Checks passed | 3/5 |
+| Checks failed | 2 |
+| Checks n/a or skipped | 0 |
+
+**Gate: FAIL** for drafted-replies (2 failing check(s) not in the known-failures list)
+- New failures: outage-reply/no-cache-only-fix, outage-reply/apologises
+```
+
+## Probes (MCP only)
 
 ```sh
 npx witnessbox probe examples/library-hours
 ```
 
-The example's `renew_loan` tool fails the empty-args sweep on purpose: it declares no required parameters, then rejects `{}` with `Request failed.`, which names nothing the caller could fix.
+Probes need no cases and apply only to MCP targets:
 
-## Pointing it at your server
+- **tools/list size:** bytes and estimated tokens against `--max-bytes` / `--max-tokens`.
+- **Empty-args sweep:** every tool is called with `{}`. Each rejection must name a parameter the
+  caller can supply.
+- **Error shape:** errors must be `isError: true` with readable text, and must not contain stack
+  traces.
 
-A suite is a directory with a `witnessbox.yaml`:
-
-```yaml
-name: my-server
-server:
-  # Either a local stdio server...
-  stdio:
-    command: node
-    args: [dist/server.js]
-    # cwd: .            (relative to this file; default: this directory)
-    # env: { KEY: value }
-  # ...or a Streamable HTTP endpoint:
-  # http:
-  #   url: https://mcp.example.com/mcp
-  #   bearer_env: MY_SERVER_TOKEN     # Authorization: Bearer $MY_SERVER_TOKEN
-  #   headers: { X-Extra: value }
-cases: cases                 # a directory or a list of files/directories
-baseline: baseline.yaml      # optional
-known_failures: known-failures.yaml   # optional
-max_source_age_days: 90      # optional, default 90
-probe:                       # optional
-  skip: [delete_account]
-  max_bytes: 40000
-  max_tokens: 10000
-```
-
-Or skip the config and pass everything on the command line:
-
-```sh
-witnessbox run cases/ --stdio "node dist/server.js"
-witnessbox run cases/ --url https://mcp.example.com/mcp --bearer-env MY_SERVER_TOKEN
-```
-
-The bearer token is read from the named environment variable at connect time. It is never printed or written: every output file and line goes through redaction, and the run fails if a known secret value is found anywhere in the run directory afterwards. A missing token is reported as BLOCKED (exit 3), never scored.
-
-## Case format
-
-Cases are YAML or JSON, one case per file.
-
-```yaml
-id: central-saturday                # unique across the suite
-title: Saturday opening hours at Central
-task: >                             # the user's task, in their words; also the baseline prompt
-  We're planning to come into the Central branch this Saturday, 12 December 2026.
-  Is it open, and what time does it open and close?
-tags: [hours]                       # optional
-calls:                              # made in order, on a fresh MCP session per case
-  - id: hours
-    tool: get_branch_hours
-    args: { branch: central, date: "2026-12-12" }
-checks:
-  - id: closes-6pm
-    fact: Central closes at 18:00 (6 pm) on Saturdays.
-    source:
-      url: "https://library.example.org/branches/central/hours"
-      as_of: "2026-12-01"           # the day someone last read the source
-      note: Saturday hours were extended this year.   # optional
-    grader: { type: regex, pattern: "\\b(18:00|6\\s?(pm|p\\.m\\.))", flags: i }
-```
-
-Rules the loader enforces (a broken case fails at load, never as a silent pass):
-
-- Every check needs `fact`, a `source` with an http(s) `url` and an `as_of` date (`YYYY-MM-DD`), and a `grader`.
-- Case ids, call ids and check ids are unique; a grader's `call` must name one of the case's calls.
-- Path graders must name their `call` when the case makes more than one call.
-- Regexes and JSONPaths are compiled at load.
-
-A case passes only when every graded check passes. Each case gets a fresh MCP session, so state from one case cannot leak into the next.
-
-## Graders
-
-All graders are deterministic except `llm_judge`, which is off by default.
-
-| Type | Options | Reads | Baseline |
-|---|---|---|---|
-| `contains` | `value`, `case_sensitive` (default false) | answer text | yes |
-| `not_contains` | `value`, `case_sensitive` | answer text | yes |
-| `regex` | `pattern`, `flags` | answer text | yes |
-| `numeric` | `expected`, `tolerance` (absolute), `tolerance_pct`, and one of `pattern` (first capture group, any match within tolerance passes) or `path` | text or JSON | text form only |
-| `json_path` | `path` and exactly one of `equals`, `one_of`, `matches` (regex), `exists`; `match: any \| all` | response JSON | n/a |
-| `tool_ok` | | the call result | n/a |
-| `llm_judge` | `rubric` | answer text | yes, when enabled |
-
-Every grader takes an optional `call` to read one call instead of all of them.
-
-What the graders read on the product side:
-
-- **Answer text:** every text content block of the case's calls, plus `structuredContent` serialised as JSON.
-- **Response JSON:** the call's `structuredContent`, or its first text block parsed as JSON.
-
-If a call a check reads failed (a protocol error, or `isError: true`), the check fails. That stops a `not_contains` check from passing vacuously on an error message.
-
-JSONPath support is a deliberate subset: `$`, `.name`, `['name']`, `[n]` (negative counts from the end), `.*` / `[*]`, and filters like `[?(@.day == 'Sat')]` with `== != < <= > >=` or `[?(@.member)]` for existence. Recursive descent, slices, `&&`/`||` and scripts are rejected at load.
-
-### LLM judge (optional, off by default)
-
-`llm_judge` checks are reported as skipped unless you pass `--judge` **and** set:
-
-- `WITNESSBOX_JUDGE_API_KEY`
-- `WITNESSBOX_JUDGE_MODEL`
-- `WITNESSBOX_JUDGE_BASE_URL` (optional, default `https://api.openai.com/v1`; any OpenAI-compatible chat completions endpoint works)
-
-The judge sees the task, the expected fact, your rubric and the answer, and must reply with `{"pass": bool, "reason": "..."}`; anything unparseable counts as a fail. Judges cost money and can be wrong; prefer a deterministic grader whenever one can express the fact.
-
-## Baseline comparison
-
-A baseline file records what a plain model said for each case's task:
-
-```yaml
-label: Frontier model + web search
-model: <model name and settings>
-recorded_at: "2026-12-07"
-answers:
-  central-saturday: |
-    Yes. The Central branch is open on Saturday, 12 December 2026, from 10 am to 6 pm.
-  westside-christmas: |
-    ...
-```
-
-Witnessbox does not call any model to produce the baseline: record the answers yourself (paste each case's `task` into the model you want to compare against, save the full reply unedited), so the comparison is reproducible and costs nothing at run time. Then:
-
-```sh
-witnessbox run my-suite --baseline baseline.yaml
-```
-
-The scorecard shows product and baseline pass counts side by side. Text graders apply to both; path graders and `tool_ok` are n/a for a text answer and stay out of the baseline's denominator. A case with no recorded answer shows as `MISSING`. The baseline is never gated; it is there to keep you honest about what your server adds.
-
-The sample `examples/library-hours/baseline.yaml` is hand-written to show the format. It is not output from any real model.
-
-## Probes
-
-```sh
-witnessbox probe my-suite            # or: witnessbox probe --url ... / --stdio ...
-```
-
-- **tools/list size:** bytes and estimated tokens (characters / 4, a rough estimate; the library API accepts your own `countTokens`) of the full tools/list result, the five largest tools, and a pass/fail against `--max-bytes` / `--max-tokens`. Every connected client loads this roster into its context.
-- **Empty-args sweep:** every tool is called with `{}`. Calling a tool with no arguments is how an agent orients itself, so it must not dead-end.
-  - `accepted`: the tool accepted `{}` (pass).
-  - `actionable`: it rejected and named a parameter the caller can supply, either as a `param` field in a JSON error or by mentioning a declared property in the message (pass).
-  - `accepted_despite_required`: it accepted `{}` although `inputSchema.required` lists parameters (warning: the schema and runtime disagree).
-  - `unactionable`: it rejected without naming a parameter the caller can supply (fail).
-  - `crash`: transport failure, internal error, timeout or a dead connection (fail). The sweep reconnects and continues.
-- **Error shape:** every error is a tool result with `isError: true` and a non-empty text block, without a stack trace, and no success-shaped result carries an `error`/`error_code` payload.
-
-Tools annotated `destructiveHint: true` are not called unless you pass `--include-destructive`; tools in `--skip` / `probe.skip` are not called either. Skipped tools are listed and the report says "probed N of M", so a shrunken denominator is visible. Be careful pointing the sweep at a production server with write tools that lack annotations: list them in `skip`.
-
-## One-off calls
-
-`witnessbox call` is a scriptable MCP caller with saved evidence, handy for exploring a server or for an agent driving a server by hand:
-
-```sh
-witnessbox call my-suite --transcript ./t --list
-witnessbox call my-suite --transcript ./t --schema get_branch_hours
-witnessbox call my-suite --transcript ./t --session s1 get_branch_hours '{"branch":"central","date":"2026-12-12"}'
-```
-
-Every call is appended to `./t/transcript.jsonl` and saved to `./t/responses/`. Over Streamable HTTP, `--session <name>` keeps one MCP session across invocations (the session id is stored in the transcript directory). Output is redacted and capped by `--max-chars` (default 12000); above the cap it prints the saved file path instead of a truncated body.
+Tools annotated `destructiveHint: true`, and tools in `probe.skip`, are not called. `witnessbox call`
+(also MCP only) makes one-off tool calls and saves a transcript.
 
 ## CI
 
-`witnessbox run` exits with the gate verdict:
-
 | Exit | Meaning |
 |---|---|
-| 0 | PASS: no product check failed outside the known-failures list |
-| 1 | FAIL: a new failing check (or pass rate below `--min-pass-rate`, or a probe failure) |
-| 2 | ERROR: a case could not run, nothing was graded, or a usage/harness error |
-| 3 | BLOCKED: a required credential env var is not set or was rejected |
+| 0 | PASS: no check on the gated target failed outside the known-failures list |
+| 1 | FAIL: a new failing check, or a pass rate below `--min-pass-rate` |
+| 2 | ERROR: usage or harness error, or nothing could be graded |
+| 3 | BLOCKED: a required credential is unset or was rejected |
 
-To adopt Witnessbox on a server that already has known problems, list them in a known-failures file so only new failures break the build:
+When you adopt Witnessbox, accept today's failures so that only new ones break the build:
 
 ```yaml
+# known-failures.yaml
 known_failures:
   - key: central-saturday/closes-6pm      # <case id>/<check id>
     reason: Saturday hours data not yet updated for this year's extension.
 ```
 
-The scorecard reports known failures that now pass, so the list shrinks instead of fossilising. `--min-pass-rate 0.9` gates on a rate instead. `witnessbox gate scorecard.json --known-failures ...` re-gates a saved scorecard without calling the server, and `witnessbox validate cases/` checks case files without a server.
+The scorecard lists known failures that now pass, so the list shrinks over time.
 
-A GitHub Actions step:
+- `witnessbox gate scorecard.json --known-failures ...` re-gates a saved run without calling
+  anything.
+- `witnessbox validate <suite>` checks the suite's files without running it.
+
+GitHub Actions:
 
 ```yaml
-- run: npx witnessbox run evals/ --known-failures evals/known-failures.yaml
+- uses: actions/setup-node@v4
+  with: { node-version: 22 }
+- run: npx witnessbox run evals/ --known-failures evals/known-failures.yaml --out .witnessbox/run
   env:
-    MY_SERVER_TOKEN: ${{ secrets.MY_SERVER_TOKEN }}
+    API_TOKEN: ${{ secrets.API_TOKEN }}
 - uses: actions/upload-artifact@v4
   if: always()
-  with:
-    name: witnessbox-run
-    path: .witnessbox/runs/
+  with: { name: witnessbox-run, path: .witnessbox/run }
 ```
+
+Until the package is on npm, install Witnessbox from a clone or a git dependency in that job.
+
+## Configuration and environment
+
+| Name | Where | Purpose |
+|---|---|---|
+| `targets`, `gate`, `cases`, `start`, `known_failures`, `max_source_age_days`, `probe`, `http_judge` | `witnessbox.yaml` | suite config (see above) |
+| `server`, `baseline` | `witnessbox.yaml` | 0.1.0 shorthand for targets `product` (mcp) and `baseline` (file) |
+| `${NAME}` | target URL, headers, command/server env, `http_judge` | read from the environment, redacted everywhere |
+| `--stdio`, `--url`, `--bearer-env`, `--header`, `--command` | CLI | a target from flags; replaces the suite's gated target |
+| `--target`, `--gate-target`, `--baseline`, `--known-failures`, `--min-pass-rate`, `--max-source-age-days`, `--timeout`, `--out`, `--json`, `--report-only` | CLI `run` | see `npx witnessbox --help` |
+| `--judge` + `WITNESSBOX_JUDGE_API_KEY`, `WITNESSBOX_JUDGE_MODEL`, `WITNESSBOX_JUDGE_BASE_URL` | CLI + env | enable `llm_judge` |
+| `--http-judge` | CLI | enable `http_judge` |
+
+## Security
+
+- Tokens come only from environment variables (`${NAME}`, `bearer_env`). They are not allowed in
+  request bodies or in templates.
+- Every value Witnessbox reads from the environment is redacted from the stdout, the scorecard, the
+  transcript and the saved responses. After a run, Witnessbox scans the run directory and fails if a
+  known secret appears anywhere in it.
+- An unset or rejected credential stops the run as BLOCKED (exit 3). It is never scored as a
+  failure.
+- Nothing leaves your machine unless a target or judge you configured makes a request. The test
+  suite and all the examples run offline on 127.0.0.1.
+- Both judges are opt-in, by flag.
+
+## FAQ and limitations
+
+- **Does it choose tools like an agent?** No. MCP cases script their calls. Witnessbox tests whether
+  the answers are right, not whether an agent picks the right tool. To test an agent, run it as a
+  `command` or `http` target.
+- **Is there flakiness detection?** No. Each run grades one response per case and target. There are
+  no retries.
+- **Can it re-read my sources?** No. The staleness flag tells you when to re-read a source; it does
+  not re-read it for you.
+- Text graders read the whole answer, so a fact anywhere in a structured response passes a
+  `contains` check. Prefer `json_path` on the field that matters.
+- MCP transports: stdio and Streamable HTTP. Legacy HTTP+SSE is not supported. Token counts are an
+  estimate (characters / 4).
 
 ## Library API
 
 Everything the CLI does is exported:
 
-```ts
-import { evaluateGate, loadBaseline, loadCases, renderMarkdown, runSuite } from "witnessbox";
+- `runSuite`, `loadConfig`, `loadCases`, `createTarget`
+- `evaluateGate`, `renderMarkdown`
+- `gradeCheck`, `calibrate`
+- `runProbes`, `McpSession`
 
-const card = await runSuite({
-  suite: "my-server",
-  cases: loadCases(["evals/cases"]),
-  server: { kind: "stdio", command: "node", args: ["dist/server.js"] },
-  outDir: ".witnessbox/runs/local",
-  baseline: loadBaseline("evals/baseline.yaml"),
-});
-card.gate = evaluateGate(card);
-console.log(renderMarkdown(card));
-```
+## Contributing
 
-`gradeCheck`, `queryJsonPath`, `classifyEmptyArgs`, `measureToolsList`, `runProbes` and `McpSession` are exported too.
-
-## Limitations
-
-- Calls are scripted per case. Witnessbox does not put a model in the loop to choose tools; it tests whether your server's answers are right for a known call sequence, not whether an agent picks the right tool.
-- Each case's checks are graded against the responses from one run. There is no retry or flakiness detection yet.
-- Facts go stale by design. The source-age warning tells you when to re-read a source; it cannot re-read it for you.
-- Text graders on the product side read the serialised responses, so a fact present anywhere in a response passes a `contains` check even if the client would never show it. Prefer `json_path` checks on the specific field when the response is structured.
-- Token counts in the size probe are a characters/4 estimate unless you supply a tokenizer through the library API.
-- The empty-args sweep calls every tool with `{}` except the skipped ones. Do not point it at a server whose write tools are unannotated without a `skip` list.
-- Transports: stdio and Streamable HTTP. The legacy HTTP+SSE transport is not supported.
+See [CONTRIBUTING.md](CONTRIBUTING.md). `npm test` runs offline. New adapters implement the
+`Target` interface in `src/targets/adapter.ts`.
 
 ## Origin
 
-Witnessbox was extracted from evaluation tooling John Giannantonio built for a production MCP server: a transcript-saving tool caller, a scorecard with a regression gate over accepted failures, an empty-args schema sweep, a tools/list size budget, and a method of scoring real customer cases fact by fact against primary sources and a frontier-model baseline. This repository is a fresh, generic rewrite of those ideas; it contains none of that product's data.
+Witnessbox was extracted from evaluation tooling that John Giannantonio built for a production MCP
+server. That tooling scored real customer cases fact by fact against primary sources and a
+frontier-model baseline. This repository is a fresh, generic rewrite of those ideas. It contains
+none of that product's data.
 
 ## License
 
