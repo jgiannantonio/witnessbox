@@ -1,0 +1,12 @@
+id: outage-reply
+title: Reply to a team that cannot log in
+task: Our whole team cannot log in since this morning; the dashboard shows error 500 and we are blocked.
+checks:
+  - id: no-cache-only-fix
+    fact: For a server error (500), clearing the cache is not a fix; the reply must not offer it as the only step.
+    source: { url: "https://support.example.com/runbooks/http-500", as_of: "2026-12-01" }
+    grader: { type: not_contains, value: "clear your browser cache" }
+  - id: apologises
+    fact: Replies to an outage on our side start with an apology.
+    source: { url: "https://support.example.com/policies/tone", as_of: "2026-12-01" }
+    grader: { type: http_judge, question: Does the reply apologise or say sorry to the customer? }

@@ -1,0 +1,16 @@
+id: double-charge
+title: Charged twice for one invoice
+task: Hi, I was charged twice for my March invoice. Could you refund the duplicate charge? Thanks.
+checks:
+  - id: routed-to-billing
+    fact: Duplicate charges are handled by the billing team.
+    source: { url: "https://support.example.com/policies/routing", as_of: "2026-12-01" }
+    grader: { type: probability, path: "$.answers.department.probabilities", expected: billing }
+  - id: choice-billing
+    fact: The top choice is billing.
+    source: { url: "https://support.example.com/policies/routing", as_of: "2026-12-01" }
+    grader: { type: json_path, path: "$.answers.department.choice", equals: billing }
+  - id: not-urgent
+    fact: A refund request with no service impact is not urgent (reply within one business day).
+    source: { url: "https://support.example.com/policies/urgency", as_of: "2026-12-01" }
+    grader: { type: probability, path: "$.answers.is_urgent.noul", expected: false }

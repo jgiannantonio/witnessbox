@@ -1,0 +1,9 @@
+# Recorded answers from the product under test (here: hand-written sample replies).
+label: Sample drafted replies (hand-written, illustrates the format)
+recorded_at: "2026-12-07"
+answers:
+  refund-reply: |
+    Sorry about the double charge on your March invoice. I've refunded the duplicate payment;
+    it will show on your card within 3 to 5 business days.
+  outage-reply: |
+    Thanks for reaching out. Please clear your browser cache and try logging in again.

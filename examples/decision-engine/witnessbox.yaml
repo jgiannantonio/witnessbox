@@ -1,0 +1,38 @@
+# Example: evaluate a decision engine (typed answers with probabilities) with the http adapter.
+# The endpoint is a local MOCK of the documented System One response shape (mock-decision-api.mjs);
+# to point at the real API, change the url (see the README). Runs offline.
+name: support-triage
+
+start:
+  - argv: [node, mock-decision-api.mjs]
+    wait_for: http://127.0.0.1:4320/health
+
+targets:
+  - name: triage
+    label: Ticket triage via a decision API (local mock)
+    http:
+      url: http://127.0.0.1:4320/v1/systemone
+      headers:
+        Authorization: "Bearer ${TYPESAFE_API_KEY}" # read from the environment, never saved
+      body:
+        model: jev-latest
+        state: "{{task}}" # the case input is the decision state
+        questions:
+          department:
+            type: choice
+            instructions: Which team should handle this support ticket?
+            criteria:
+              billing: invoices, charges, refunds, payment cards
+              technical: errors, crashes, login problems, outages, bugs
+              sales: pricing, plans, seats, upgrades, quotes
+          is_urgent:
+            type: noul
+            instructions: Is the customer blocked right now, unable to log in, or hit by an outage or crash?
+          frustration:
+            type: score
+            instructions: How frustrated is the customer?
+            criteria: [calm, frustrated, angry]
+      # no extract: checks read the whole JSON response ($.answers...)
+
+cases: cases
+max_source_age_days: 3650

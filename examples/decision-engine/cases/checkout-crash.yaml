@@ -1,0 +1,16 @@
+id: checkout-crash
+title: Angry customer, app keeps failing at checkout
+task: This is the THIRD time today your app froze at checkout!!! Unacceptable. Fix it.
+checks:
+  - id: routed-to-technical
+    fact: App failures go to the technical team.
+    source: { url: "https://support.example.com/policies/routing", as_of: "2026-12-01" }
+    grader: { type: probability, path: "$.answers.department.probabilities", expected: technical }
+  - id: urgent
+    fact: A checkout failure blocks the customer from paying, so the ticket is urgent.
+    source: { url: "https://support.example.com/policies/urgency", as_of: "2026-12-01" }
+    grader: { type: probability, path: "$.answers.is_urgent.noul", expected: true }
+  - id: angry
+    fact: Repeated failures, capitals and exclamation marks read as angry (level 2 of calm/frustrated/angry).
+    source: { url: "https://support.example.com/policies/tone", as_of: "2026-12-01" }
+    grader: { type: probability, path: "$.answers.frustration.probabilities", expected: "2" }

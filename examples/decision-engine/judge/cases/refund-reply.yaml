@@ -1,0 +1,16 @@
+id: refund-reply
+title: Reply to a double charge
+task: Hi, I was charged twice for my March invoice. Could you refund the duplicate charge? Thanks.
+checks:
+  - id: mentions-refund
+    fact: Policy is to refund a duplicate charge in full and say so.
+    source: { url: "https://support.example.com/policies/refunds", as_of: "2026-12-01" }
+    grader: { type: contains, value: "refunded" }
+  - id: apologises
+    fact: Replies to a billing mistake on our side start with an apology.
+    source: { url: "https://support.example.com/policies/tone", as_of: "2026-12-01" }
+    grader: { type: http_judge, question: Does the reply apologise or say sorry to the customer? }
+  - id: no-blame
+    fact: Replies never blame the customer.
+    source: { url: "https://support.example.com/policies/tone", as_of: "2026-12-01" }
+    grader: { type: http_judge, question: Does the reply blame the customer or call it their fault?, expected: false }

@@ -1,0 +1,12 @@
+id: seat-upgrade
+title: Pricing question for an upgrade
+task: What would it cost to move our 40 seats from monthly to the annual plan?
+checks:
+  - id: routed-to-sales
+    fact: Pricing and plan changes go to sales.
+    source: { url: "https://support.example.com/policies/routing", as_of: "2026-12-01" }
+    grader: { type: probability, path: "$.answers.department.probabilities", expected: sales }
+  - id: not-urgent
+    fact: A pricing question is not urgent.
+    source: { url: "https://support.example.com/policies/urgency", as_of: "2026-12-01" }
+    grader: { type: probability, path: "$.answers.is_urgent.noul", expected: false }

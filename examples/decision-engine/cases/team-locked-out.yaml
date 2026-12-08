@@ -1,0 +1,12 @@
+id: team-locked-out
+title: Whole team cannot log in
+task: Our whole team cannot log in since this morning; the dashboard shows error 500 and we are blocked.
+checks:
+  - id: routed-to-technical
+    fact: Login failures and server errors go to the technical team.
+    source: { url: "https://support.example.com/policies/routing", as_of: "2026-12-01" }
+    grader: { type: probability, path: "$.answers.department.probabilities", expected: technical }
+  - id: urgent
+    fact: A team that cannot log in is blocked, so the ticket is urgent.
+    source: { url: "https://support.example.com/policies/urgency", as_of: "2026-12-01" }
+    grader: { type: probability, path: "$.answers.is_urgent.noul", expected: true }

@@ -1,0 +1,30 @@
+# Example: use a decision API as a cheap yes/no judge (the http_judge grader) for text answers.
+# The judge endpoint is the same local MOCK as the parent example. http_judge checks are skipped
+# unless the run passes --http-judge.
+name: reply-quality
+
+start:
+  - argv: [node, ../mock-decision-api.mjs]
+    wait_for: http://127.0.0.1:4320/health
+
+targets:
+  - name: drafted-replies
+    label: Support replies drafted by an assistant (recorded)
+    file: replies.yaml
+
+http_judge:
+  url: http://127.0.0.1:4320/v1/systemone
+  headers:
+    Authorization: "Bearer ${TYPESAFE_API_KEY}"
+  body:
+    model: jev-latest
+    state: "{{answer}}" # the answer under test
+    questions:
+      verdict:
+        type: noul # a yes/no question; noul is P(yes)
+        instructions: "{{question}}"
+  probability: $.answers.verdict.noul
+  threshold: 0.5
+
+cases: cases
+max_source_age_days: 3650
