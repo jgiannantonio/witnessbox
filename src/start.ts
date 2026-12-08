@@ -37,9 +37,11 @@ async function startOne(spec: StartSpec, env: NodeJS.ProcessEnv): Promise<ChildP
 	const [cmd, ...args] = spec.argv;
 	const child = spawn(cmd as string, args, { cwd: spec.cwd, env: childEnv, stdio: ["ignore", "pipe", "pipe"] });
 	let tail = "";
-	const keep = (d: Buffer) => {
-		tail = (tail + d.toString("utf8")).slice(-2000);
+	const keep = (d: string) => {
+		tail = (tail + d).slice(-2000);
 	};
+	child.stdout?.setEncoding("utf8");
+	child.stderr?.setEncoding("utf8");
 	child.stdout?.on("data", keep);
 	child.stderr?.on("data", keep);
 	let failed: string | null = null;

@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `command` targets no longer garble a multi-byte character (such as `€` or `—`) that arrives
+  split across two stdout chunks, which could fail a `contains` check on a correct answer. Output
+  kept from `start:` processes is decoded the same way.
+
 ## [0.2.0] - 2026-12-08
 
 Witnessbox now evaluates any product, not only MCP servers. Not yet published to npm.

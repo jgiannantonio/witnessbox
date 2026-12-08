@@ -240,6 +240,11 @@ describe("command target", () => {
 		expect(g.status).toBe("pass");
 	});
 
+	it("keeps a multi-byte character intact when stdout splits it across chunks", async () => {
+		const r = await cmd(["--split-utf8"]).runCase(feeCase, { env: process.env });
+		expect(r.subject).toMatchObject({ ok: true, text: "Late fee: €4.00 — see the desk." });
+	});
+
 	it("fails on a non-zero exit and on a timeout; a missing program is a case error", async () => {
 		const bad = await cmd(["--fail"]).runCase(feeCase, { env: process.env });
 		expect(bad.subject).toMatchObject({ ok: false });
