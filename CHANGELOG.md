@@ -37,6 +37,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `--min-pass-rate` (and every other numeric flag) now rejects a blank or non-decimal value instead
+  of reading it as 0. Before, `--min-pass-rate "$RATE"` with `RATE` unset gated at a 0% pass rate,
+  so `run` and `gate` passed (exit 0) a run with failing checks. `witnessbox gate` now also rejects a
+  rate outside 0 to 1, as `run` already did: `--min-pass-rate 80` meant 8000% and could never pass,
+  and a negative rate passed everything. Both exit 2 with a usage error.
+
 - Behaviour change: a `not_contains` check now fails on an empty answer (an empty or whitespace-only
   body, stdout or extracted value) instead of passing because nothing contains the forbidden text.
   A product that returned nothing used to pass every must-not-say check, and could pass the gate
