@@ -411,6 +411,8 @@ export interface SuiteConfig {
 	baseline?: string;
 	knownFailures?: string;
 	maxSourceAgeDays?: number;
+	/** Extra attempts after a transient HTTP failure (default 2; 0 turns retries off). */
+	retries?: number;
 	probe?: {
 		skip?: string[];
 		maxBytes?: number;
@@ -613,6 +615,9 @@ export function loadConfig(file: string): SuiteConfig {
 	const baseline = str(raw, "baseline", file, false);
 	const known = str(raw, "known_failures", file, false);
 	const maxAge = num(raw, "max_source_age_days", file, false);
+	const retries = num(raw, "retries", file, false);
+	if (retries !== undefined && (!Number.isInteger(retries) || retries < 0))
+		throw new SpecError(`${file}: "retries" must be a whole number, 0 or more`);
 	const probeRaw = raw["probe"];
 	let probe: SuiteConfig["probe"];
 	if (probeRaw !== undefined) {
@@ -671,6 +676,7 @@ export function loadConfig(file: string): SuiteConfig {
 		...(baseline ? { baseline: abs(baseline) } : {}),
 		...(known ? { knownFailures: abs(known) } : {}),
 		...(maxAge !== undefined ? { maxSourceAgeDays: maxAge } : {}),
+		...(retries !== undefined ? { retries } : {}),
 		...(probe ? { probe } : {}),
 	};
 }

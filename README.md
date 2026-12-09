@@ -166,6 +166,7 @@ targets:
 - A string `body` is sent as-is.
 - Placeholders in the URL are URL-encoded.
 - A non-2xx status, or an `extract` path that matches nothing, fails that case's checks.
+- Transient failures are retried: see [Retries](#retries).
 - Path graders (`json_path`, `numeric` with `path`, `probability`) read the full JSON response.
 
 ### OpenAI-compatible chat endpoint (a plain-model baseline, live)
@@ -498,6 +499,29 @@ Probes need no cases and apply only to MCP targets:
 Tools annotated `destructiveHint: true`, and tools in `probe.skip`, are not called. `witnessbox call`
 (also MCP only) makes one-off tool calls and saves a transcript.
 
+### Retries
+
+HTTP targets (and the `http_judge` request) retry a transient failure before reporting it, so one
+busy moment on the product does not read as a regression.
+
+- **What is retried:** the statuses 408, 425, 429, 502, 503 and 504, and a dropped or refused
+  connection (`ECONNRESET`, `ECONNREFUSED`, `EPIPE`, `EAI_AGAIN`, a connect timeout, "socket hang
+  up"). Anything else is final: a 400 or 404 is a real answer.
+- **A timeout is not retried.** A request that hits its own `timeout_ms` (or `--timeout`) fails as
+  before. A slow model call is not a flaky network, and retrying it would multiply run time and cost.
+- **A 401 or 403 is never retried:** it blocks the run (exit 3) after one request.
+- **How many, and how long:** `--retries <n>` or `retries:` in `witnessbox.yaml`; default 2, so a
+  request is sent at most 3 times. `--retries 0` (or `retries: 0`) sends every request once, as in
+  0.2.0. The wait is 500 ms, then 1 s, doubling each time. A `Retry-After` header (seconds or an
+  HTTP date) replaces that wait. No wait is longer than 10 s.
+- **Retries are not hidden.** A case whose request needed more than one attempt carries
+  `attempts` in `scorecard.json` (under `cases[].targets.<name>`; absent when there was one attempt),
+  the saved response has `meta.attempts`, and the markdown scorecard says so under the totals, for
+  example `faq-bot: 2 case(s) answered only after a retry`. A product that passes only on a retry is
+  a signal worth acting on. If every attempt fails, the failure text ends with "(after N attempts)".
+- **Out of scope:** `mcp` and `command` targets are never retried. The MCP SDK owns that transport,
+  and re-running a command (an agent) is neither free nor idempotent.
+
 ## CI
 
 | Exit | Meaning |
@@ -541,11 +565,11 @@ Until the package is on npm, install Witnessbox from a clone or a git dependency
 
 | Name | Where | Purpose |
 |---|---|---|
-| `targets`, `gate`, `cases`, `start`, `known_failures`, `max_source_age_days`, `probe`, `http_judge` | `witnessbox.yaml` | suite config (see above) |
+| `targets`, `gate`, `cases`, `start`, `known_failures`, `max_source_age_days`, `retries`, `probe`, `http_judge` | `witnessbox.yaml` | suite config (see above) |
 | `server`, `baseline` | `witnessbox.yaml` | 0.1.0 shorthand for targets `product` (mcp) and `baseline` (file) |
 | `${NAME}` | target URL, headers, command/server env, `http_judge` | read from the environment, redacted everywhere |
 | `--stdio`, `--url`, `--bearer-env`, `--header`, `--command` | CLI | a target from flags; replaces the suite's gated target |
-| `--target`, `--gate-target`, `--baseline`, `--known-failures`, `--min-pass-rate`, `--max-source-age-days`, `--timeout`, `--out`, `--json`, `--report-only` | CLI `run` | see `npx witnessbox --help` |
+| `--target`, `--gate-target`, `--baseline`, `--known-failures`, `--min-pass-rate`, `--max-source-age-days`, `--timeout`, `--retries`, `--out`, `--json`, `--report-only` | CLI `run` | see `npx witnessbox --help` |
 | `--judge` + `WITNESSBOX_JUDGE_API_KEY`, `WITNESSBOX_JUDGE_MODEL`, `WITNESSBOX_JUDGE_BASE_URL` | CLI + env | enable `llm_judge` |
 | `--http-judge` | CLI | enable `http_judge` |
 
@@ -567,8 +591,9 @@ Until the package is on npm, install Witnessbox from a clone or a git dependency
 - **Does it choose tools like an agent?** No. MCP cases script their calls. Witnessbox tests whether
   the answers are right, not whether an agent picks the right tool. To test an agent, run it as a
   `command` or `http` target.
-- **Is there flakiness detection?** No. Each run grades one response per case and target. There are
-  no retries.
+- **Is there flakiness detection?** No. Each run grades one response per case and target. HTTP
+  targets retry transient failures (see [Retries](#retries)), and the scorecard shows when one did;
+  nothing re-asks the same question to measure variance.
 - **Can it re-read my sources?** No. The staleness flag tells you when to re-read a source; it does
   not re-read it for you.
 - Text graders read the whole answer, so a fact anywhere in a structured response passes a

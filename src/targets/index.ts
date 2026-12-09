@@ -14,13 +14,13 @@ export { McpTarget } from "./mcp.js";
 /** Build the adapter for a target spec. File targets load (and validate) their answer file here. */
 export function createTarget(
 	spec: TargetSpec,
-	opts: { answers?: BaselineFile; fetchImpl?: typeof fetch } = {},
+	opts: { answers?: BaselineFile; fetchImpl?: typeof fetch; sleep?: (ms: number) => Promise<void> } = {},
 ): Target {
 	switch (spec.kind) {
 		case "mcp":
 			return new McpTarget(spec);
 		case "http":
-			return new HttpTarget(spec, opts.fetchImpl);
+			return new HttpTarget(spec, opts.fetchImpl, opts.sleep);
 		case "command":
 			return new CommandTarget(spec);
 		case "file":

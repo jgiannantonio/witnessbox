@@ -27,7 +27,7 @@ import { makeRedactor, secretsFromEnv } from "./redact.js";
 import { assertNoLeaks, JUDGE_KEY_ENV, preflight, runEnvNames, runSecrets, runSuite } from "./runner.js";
 import { renderMarkdown, upgradeScorecard, writeScorecard } from "./scorecard.js";
 import { startAll } from "./start.js";
-import { createTarget } from "./targets/index.js";
+import { attemptsOf, createTarget } from "./targets/index.js";
 import { Transcript } from "./transcript.js";
 import type { ServerSpec, TargetSpec } from "./types.js";
 
@@ -51,6 +51,7 @@ A target flag replaces the suite's gated target for this run:
   --header "K: V"            extra HTTP header for the MCP server (repeatable; values may use \${ENV})
   --command "<command args>" any CLI or script: {{task}} in the args, or the task on stdin
   --timeout <ms>             per-request timeout (default 60000)
+  --retries <n>              extra attempts after a transient HTTP failure (default 2; 0 turns retries off)
 
 run options:
   --target <a,b>             run only these targets (repeatable)
@@ -121,6 +122,13 @@ function numberFlag(v: Values, name: string): number | undefined {
 	if (raw === undefined) return undefined;
 	const n = Number(raw);
 	if (typeof raw !== "string" || !Number.isFinite(n)) throw new UsageError(`--${name} needs a number`);
+	return n;
+}
+
+function retriesFlag(v: Values): number | undefined {
+	const n = numberFlag(v, "retries");
+	if (n !== undefined && (!Number.isInteger(n) || n < 0))
+		throw new UsageError("--retries must be a whole number, 0 or more");
 	return n;
 }
 
@@ -261,6 +269,7 @@ async function cmdRun(argv: string[]): Promise<number> {
 		allowPositionals: true,
 		options: {
 			...COMMON,
+			retries: { type: "string" },
 			baseline: { type: "string" },
 			"gate-target": { type: "string" },
 			"known-failures": { type: "string" },
@@ -287,8 +296,9 @@ async function cmdRun(argv: string[]): Promise<number> {
 		throw new UsageError("--min-pass-rate must be between 0 and 1");
 	const maxAge = numberFlag(values, "max-source-age-days") ?? config?.maxSourceAgeDays;
 	const timeoutMs = numberFlag(values, "timeout");
+	const retries = retriesFlag(values) ?? config?.retries;
 	const judge = judgeFromEnv(values.judge === true);
-	const httpJudge = httpJudgeFromConfig(values["http-judge"] === true, config?.httpJudge);
+	const httpJudge = httpJudgeFromConfig(values["http-judge"] === true, config?.httpJudge, process.env, retries);
 	const outDir = resolve(values.out ?? timestampDir());
 	const redactEnv = [
 		...(config?.redactEnv ?? []),
@@ -308,6 +318,7 @@ async function cmdRun(argv: string[]): Promise<number> {
 		redactEnv,
 		...(maxAge !== undefined ? { maxSourceAgeDays: maxAge } : {}),
 		...(timeoutMs !== undefined ? { timeoutMs } : {}),
+		...(retries !== undefined ? { retries } : {}),
 		onCase: (c) => {
 			if (values.json) return;
 			const others = Object.entries(c.targets)
@@ -492,6 +503,7 @@ async function cmdRecord(argv: string[]): Promise<number> {
 		allowPositionals: true,
 		options: {
 			...COMMON,
+			retries: { type: "string" },
 			out: { type: "string" },
 			label: { type: "string" },
 			model: { type: "string" },
@@ -516,12 +528,17 @@ async function cmdRecord(argv: string[]): Promise<number> {
 	const start = config?.start ?? [];
 	const redact = makeRedactor(secretsFromEnv(runEnvNames([target], start, config?.redactEnv ?? []), env));
 	const timeoutMs = numberFlag(values, "timeout");
+	const retries = retriesFlag(values) ?? config?.retries;
 	const answers: Record<string, string> = {};
 	const failed: string[] = [];
 	const started = await startAll(start, env);
 	try {
 		for (const c of cases) {
-			const r = await target.runCase(c, { env, ...(timeoutMs ? { timeoutMs } : {}) });
+			const r = await target.runCase(c, {
+				env,
+				...(timeoutMs ? { timeoutMs } : {}),
+				...(retries !== undefined ? { retries } : {}),
+			});
 			const s = r.subject;
 			let text: string | null = null;
 			if (s?.kind === "product" && r.outcomes.every((o) => o.outcome.ok))
@@ -537,7 +554,8 @@ async function cmdRecord(argv: string[]): Promise<number> {
 				continue;
 			}
 			answers[c.id] = redact(text);
-			process.stderr.write(`  recorded ${c.id}\n`);
+			const tries = attemptsOf(r.outcomes);
+			process.stderr.write(`  recorded ${c.id}${tries > 1 ? ` (after ${tries} attempts)` : ""}\n`);
 		}
 	} finally {
 		await started.stop();

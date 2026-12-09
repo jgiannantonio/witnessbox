@@ -26,12 +26,19 @@ export interface HttpJudge {
 	ask(input: HttpJudgeInput): Promise<number>;
 }
 
-export function createHttpJudge(spec: HttpJudgeSpec, env: NodeJS.ProcessEnv, fetchImpl?: typeof fetch): HttpJudge {
+export function createHttpJudge(
+	spec: HttpJudgeSpec,
+	env: NodeJS.ProcessEnv,
+	fetchImpl?: typeof fetch,
+	retry: { retries?: number; sleep?: (ms: number) => Promise<void> } = {},
+): HttpJudge {
 	return {
 		threshold: spec.threshold ?? 0.5,
 		async ask(input) {
 			const r = await sendRequest(spec.request, lookupFrom({ ...input }), env, {
 				where: "http_judge",
+				...(retry.retries !== undefined ? { retries: retry.retries } : {}),
+				...(retry.sleep ? { sleep: retry.sleep } : {}),
 				...(fetchImpl ? { fetchImpl } : {}),
 			});
 			if (r.error) throw new Error(`http_judge request failed: ${r.error}`);
@@ -55,9 +62,10 @@ export function httpJudgeFromConfig(
 	requested: boolean,
 	spec: HttpJudgeSpec | undefined,
 	env: NodeJS.ProcessEnv = process.env,
+	retries?: number,
 ): HttpJudge | null {
 	if (!requested) return null;
 	if (!spec) throw new Error("--http-judge needs an http_judge section in witnessbox.yaml");
 	for (const name of requestEnvNames(spec.request)) expandEnv(`\${${name}}`, env, "http_judge");
-	return createHttpJudge(spec, env);
+	return createHttpJudge(spec, env, undefined, retries !== undefined ? { retries } : {});
 }

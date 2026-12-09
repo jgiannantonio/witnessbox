@@ -23,7 +23,7 @@ import {
 	tally,
 } from "./scorecard.js";
 import { startAll, startEnvNames } from "./start.js";
-import type { Target, TargetCaseResult } from "./targets/adapter.js";
+import { attemptsOf, type Target, type TargetCaseResult } from "./targets/adapter.js";
 import { createTarget } from "./targets/index.js";
 import { Transcript } from "./transcript.js";
 import type { BaselineFile, CaseSpec, GradeResult, ServerSpec, StartSpec, TargetSpec } from "./types.js";
@@ -51,6 +51,8 @@ export interface RunOptions {
 	now?: Date;
 	maxSourceAgeDays?: number;
 	timeoutMs?: number;
+	/** Extra attempts after a transient HTTP failure (default 2; 0 turns retries off). */
+	retries?: number;
 	/** Extra env var names whose values must be redacted from all output. */
 	redactEnv?: string[];
 	onCase?: (row: CaseRow) => void;
@@ -121,7 +123,11 @@ export async function runSuite(opts: RunOptions): Promise<Scorecard> {
 	const transcript = new Transcript(opts.outDir, redact, "run");
 	const cases: CaseRow[] = [];
 	const stale: string[] = [];
-	const ctx = { env, ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}) };
+	const ctx = {
+		env,
+		...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}),
+		...(opts.retries !== undefined ? { retries: opts.retries } : {}),
+	};
 
 	const started = await startAll(opts.start ?? [], env);
 	try {
@@ -184,7 +190,13 @@ export async function runSuite(opts: RunOptions): Promise<Scorecard> {
 					checks.map((x) => x.results[t.name] as GradeResult),
 					t.name === gated,
 				);
-				rows[t.name] = { status, ...(res.error ? { error: res.error } : {}), calls };
+				const attempts = attemptsOf(res.outcomes);
+				rows[t.name] = {
+					status,
+					...(attempts > 1 ? { attempts } : {}),
+					...(res.error ? { error: res.error } : {}),
+					calls,
+				};
 			}
 			const g = rows[gated] as TargetCaseRow;
 			const caseRow: CaseRow = {
