@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `--concurrency <n>` on `run` (and `concurrency:` in `witnessbox.yaml`) puts up to n cases to the
+  targets at once. The default is 1, so nothing changes unless asked. Recording and grading stay in
+  case order: the scorecard, transcript and `responses/` numbering are the same as a serial run.
+  Judge calls stay sequential. A rejected credential still exits 3 and starts no further cases.
 - HTTP targets and the `http_judge` request retry transient failures: HTTP 408, 425, 429, 502, 503
   and 504, and connection-level errors (reset, refused, broken pipe, DNS, connect timeout). Behaviour
   change: the default is 2 retries, so a request may now be sent up to 3 times; `--retries 0` or

@@ -31,6 +31,24 @@ import type { BaselineFile, CaseSpec, GradeResult, ServerSpec, StartSpec, Target
 export const DEFAULT_MAX_SOURCE_AGE_DAYS = 90;
 export const JUDGE_KEY_ENV = "WITNESSBOX_JUDGE_API_KEY";
 
+/** At most `limit` of the jobs passed to the returned function run at once; the rest wait their turn. */
+function limiter(limit: number): <T>(job: () => Promise<T>) => Promise<T> {
+	let active = 0;
+	const waiting: Array<() => void> = [];
+	return async (job) => {
+		if (active >= limit) await new Promise<void>((resolve) => waiting.push(resolve));
+		else active += 1;
+		try {
+			return await job();
+		} finally {
+			// Hand the slot straight to the next waiter, so a newcomer cannot slip past it.
+			const next = waiting.shift();
+			if (next) next();
+			else active -= 1;
+		}
+	};
+}
+
 export interface RunOptions {
 	suite: string;
 	cases: CaseSpec[];
@@ -51,6 +69,8 @@ export interface RunOptions {
 	now?: Date;
 	maxSourceAgeDays?: number;
 	timeoutMs?: number;
+	/** Cases put to the targets at once (default 1). Recording and grading stay in case order. */
+	concurrency?: number;
 	/** Extra attempts after a transient HTTP failure (default 2; 0 turns retries off). */
 	retries?: number;
 	/** Extra env var names whose values must be redacted from all output. */
@@ -123,24 +143,55 @@ export async function runSuite(opts: RunOptions): Promise<Scorecard> {
 	const transcript = new Transcript(opts.outDir, redact, "run");
 	const cases: CaseRow[] = [];
 	const stale: string[] = [];
+	const concurrency = Math.max(1, Math.floor(opts.concurrency ?? 1));
 	const ctx = {
 		env,
 		...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}),
 		...(opts.retries !== undefined ? { retries: opts.retries } : {}),
 	};
 
+	/** Stage 1: put every target on the stand for one case, in target order. Nothing is recorded or graded here. */
+	const stand = async (c: CaseSpec): Promise<Map<string, TargetCaseResult>> => {
+		const ran = new Map<string, TargetCaseResult>();
+		for (const t of targets) {
+			try {
+				ran.set(t.name, await t.runCase(c, ctx));
+			} catch (err) {
+				if (err instanceof BlockedError) throw err;
+				ran.set(t.name, { outcomes: [], subject: null, error: err instanceof Error ? err.message : String(err) });
+			}
+		}
+		return ran;
+	};
+
 	const started = await startAll(opts.start ?? [], env);
+	// Cases are put to the targets up to `concurrency` at a time. Recording and grading below still walk
+	// the cases in order, so transcript numbering, response filenames and scorecard order do not depend on
+	// which request finishes first.
+	const limit = limiter(concurrency);
+	let abort: Error | undefined;
+	const launch = (c: CaseSpec): Promise<Map<string, TargetCaseResult>> => {
+		const p = limit(async () => {
+			if (abort) throw abort;
+			try {
+				return await stand(c);
+			} catch (err) {
+				abort ??= err instanceof Error ? err : new Error(String(err));
+				throw err;
+			}
+		});
+		// A failure is rethrown when the loop below reaches its case; until then it must not be "unhandled".
+		p.catch(() => undefined);
+		return p;
+	};
+	// At 1 each case starts only when the loop reaches it, exactly as a serial run always did.
+	const pending = concurrency > 1 ? opts.cases.map(launch) : [];
 	try {
-		for (const c of opts.cases) {
+		for (const [index, c] of opts.cases.entries()) {
+			const ran = await (pending[index] ?? launch(c));
 			const runs = new Map<string, { res: TargetCaseResult; rows: CallRow[] }>();
 			for (const t of targets) {
-				let res: TargetCaseResult;
-				try {
-					res = await t.runCase(c, ctx);
-				} catch (err) {
-					if (err instanceof BlockedError) throw err;
-					res = { outcomes: [], subject: null, error: err instanceof Error ? err.message : String(err) };
-				}
+				const res = ran.get(t.name) as TargetCaseResult;
 				const rows = res.outcomes.map(({ id, outcome }): CallRow => {
 					const file = transcript.recordCall(outcome, { target: t.name, caseId: c.id, callId: id });
 					return {
@@ -212,7 +263,12 @@ export async function runSuite(opts: RunOptions): Promise<Scorecard> {
 			cases.push(caseRow);
 			opts.onCase?.(caseRow);
 		}
+	} catch (err) {
+		abort ??= err instanceof Error ? err : new Error(String(err));
+		throw err;
 	} finally {
+		// Let requests already in flight finish before the processes they talk to are stopped.
+		await Promise.allSettled(pending);
 		await started.stop();
 	}
 

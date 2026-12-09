@@ -561,15 +561,32 @@ GitHub Actions:
 
 Until the package is on npm, install Witnessbox from a clone or a git dependency in that job.
 
+Against live HTTP targets, add `--concurrency 4` (or `concurrency: 4` in `witnessbox.yaml`) to put
+four cases to the product at once; the default is 1, one case at a time. A suite of 50 cases at 4 s
+a request is 200 s serially and about 50 s at 4.
+
+- Only the requests to the targets run in parallel. Recording, grading and output stay in case
+  order, so the scorecard, `transcript.jsonl` and the numbered files in `responses/` come out the
+  same as a serial run, whichever request finishes first. Within one case the targets still run in
+  order. Judge calls (`--judge`, `--http-judge`) are made one at a time while grading, so
+  `--concurrency` does not speed them up (above 1, the next cases do start while earlier ones are
+  graded).
+- It pairs with [retries](#retries): more requests at once means more chance of a 429, and a retry
+  absorbs it.
+- An MCP stdio target starts one server process per case in flight, so `--concurrency 4` runs four.
+- Leave it at 1 for a target that is stateful (a case depends on an earlier one) or that binds a
+  fixed port per process, such as a `start:` server that cannot take parallel requests.
+- A rejected credential still ends the run with exit 3, and no new case is started after it.
+
 ## Configuration and environment
 
 | Name | Where | Purpose |
 |---|---|---|
-| `targets`, `gate`, `cases`, `start`, `known_failures`, `max_source_age_days`, `retries`, `probe`, `http_judge` | `witnessbox.yaml` | suite config (see above) |
+| `targets`, `gate`, `cases`, `start`, `known_failures`, `max_source_age_days`, `retries`, `concurrency`, `probe`, `http_judge` | `witnessbox.yaml` | suite config (see above) |
 | `server`, `baseline` | `witnessbox.yaml` | 0.1.0 shorthand for targets `product` (mcp) and `baseline` (file) |
 | `${NAME}` | target URL, headers, command/server env, `http_judge` | read from the environment, redacted everywhere |
 | `--stdio`, `--url`, `--bearer-env`, `--header`, `--command` | CLI | a target from flags; replaces the suite's gated target |
-| `--target`, `--gate-target`, `--baseline`, `--known-failures`, `--min-pass-rate`, `--max-source-age-days`, `--timeout`, `--retries`, `--out`, `--json`, `--report-only` | CLI `run` | see `npx witnessbox --help` |
+| `--target`, `--gate-target`, `--baseline`, `--known-failures`, `--min-pass-rate`, `--max-source-age-days`, `--timeout`, `--retries`, `--concurrency`, `--out`, `--json`, `--report-only` | CLI `run` | see `npx witnessbox --help` |
 | `--judge` + `WITNESSBOX_JUDGE_API_KEY`, `WITNESSBOX_JUDGE_MODEL`, `WITNESSBOX_JUDGE_BASE_URL` | CLI + env | enable `llm_judge` |
 | `--http-judge` | CLI | enable `http_judge` |
 

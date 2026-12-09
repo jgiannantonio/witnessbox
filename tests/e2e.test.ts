@@ -48,6 +48,30 @@ async function capture(fn: () => Promise<number>): Promise<{ code: number; out: 
 	}
 }
 
+describe("example suite at concurrency 4", () => {
+	it("gives the same verdict, scorecard and response files as concurrency 1, one server per in-flight case", async () => {
+		const cfg = loadConfig(join(EXAMPLE, "witnessbox.yaml"));
+		const go = async (concurrency: number) => {
+			const outDir = tmp(`conc${concurrency}`);
+			const card = await runSuite({
+				suite: cfg.name,
+				cases: loadCases(cfg.cases),
+				server: cfg.server as NonNullable<typeof cfg.server>,
+				outDir,
+				baseline: loadBaseline(cfg.baseline as string),
+				now: NOW,
+				concurrency,
+			});
+			const cases = JSON.stringify(card.cases, (k, v) => (k === "elapsed_ms" ? undefined : v));
+			return { cases, files: readdirSync(join(outDir, "responses")), totals: card.totals };
+		};
+		const one = await go(1);
+		const four = await go(4);
+		expect(four).toEqual(one);
+		expect(four.totals.product).toMatchObject({ cases_passed: 2, cases_total: 3 });
+	});
+});
+
 describe("example suite over stdio", () => {
 	let card: Scorecard;
 	let outDir: string;

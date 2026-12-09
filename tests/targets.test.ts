@@ -15,7 +15,14 @@ import { gradeCheck } from "../src/graders/index.js";
 import { isTransientTransportError, retryDelayMs } from "../src/http-request.js";
 import { runSuite } from "../src/runner.js";
 import { renderMarkdown, upgradeScorecard, writeScorecard } from "../src/scorecard.js";
-import { CommandTarget, createTarget, HttpTarget } from "../src/targets/index.js";
+import {
+	answerSubject,
+	CommandTarget,
+	createTarget,
+	HttpTarget,
+	requestOutcome,
+	type Target,
+} from "../src/targets/index.js";
 import type { CaseSpec, CheckSpec, TargetSpec } from "../src/types.js";
 import { json, type PlainServer, startPlainServer } from "./helpers/plain-http.js";
 
@@ -820,5 +827,172 @@ describe("http retries", () => {
 		const bad = await capture(() => main(["run", suite, "--retries", "1.5", "--out", tmp("retry-cli-d")]));
 		expect(bad.code).toBe(2);
 		expect(bad.err).toContain("--retries");
+	});
+});
+
+describe("concurrency", () => {
+	const DELAY_MS = 100;
+	const idsOf = (n: number) => Array.from({ length: n }, (_, i) => `c${i + 1}`);
+	const cases = (n: number): CaseSpec[] =>
+		idsOf(n).map((id) => ({
+			...feeCase,
+			id,
+			title: id,
+			checks: [feeCase.checks[0] as CheckSpec],
+		}));
+
+	/** A target that answers after DELAY_MS. `blockOn` throws BlockedError for those case ids. Logs start order. */
+	const fake = (
+		name: string,
+		log: string[] = [],
+		blockOn: string[] = [],
+		delays: Record<string, number> = {},
+	): Target => ({
+		spec: { name, kind: "file", path: "unused" },
+		name,
+		kind: "file",
+		info: () => ({ name, kind: "file", description: `fake ${name}` }),
+		envNames: () => [],
+		async runCase(c) {
+			log.push(`${name}:${c.id}`);
+			await new Promise((resolve) => setTimeout(resolve, delays[c.id] ?? DELAY_MS));
+			if (blockOn.includes(c.id)) throw new BlockedError(`${name} rejected ${c.id}`);
+			const outcome = requestOutcome({
+				tool: `fake ${name}`,
+				args: {},
+				rawText: "",
+				rawJson: null,
+				elapsedMs: 1,
+				view: { text: `${name} says $4.00 for ${c.id}`, json: null },
+			});
+			return { outcomes: [{ id: "answer", outcome }], subject: answerSubject(outcome) };
+		},
+	});
+
+	const run = async (n: number, concurrency: number, targets: Target[], outDir = tmp("conc")) => {
+		const started = Date.now();
+		const progress: string[] = [];
+		const card = await runSuite({
+			suite: "s",
+			cases: cases(n),
+			targets,
+			outDir,
+			env: {},
+			now: NOW,
+			concurrency,
+			onCase: (c) => void progress.push(c.id),
+		});
+		return { card, outDir, progress, ms: Date.now() - started };
+	};
+
+	const shape = (outDir: string, card: Awaited<ReturnType<typeof run>>["card"]) => ({
+		cases: JSON.stringify(card.cases, (k, v) => (k === "elapsed_ms" ? undefined : v)),
+		files: readdirSync(join(outDir, "responses")),
+		transcript: readFileSync(join(outDir, "transcript.jsonl"), "utf8")
+			.split("\n")
+			.filter(Boolean)
+			.map((l) => {
+				const { ts: _ts, ...row } = JSON.parse(l) as Record<string, unknown>;
+				return row;
+			}),
+	});
+
+	it("runs cases in parallel, with the same scorecard, transcript order and filenames as a serial run", async () => {
+		const targets = () => [fake("product"), fake("other")];
+		const serial = await run(6, 1, targets());
+		const parallel = await run(6, 3, targets());
+		// 6 cases x 2 targets x 100 ms: serial takes 1200 ms, three at a time about 400 ms.
+		expect(serial.ms).toBeGreaterThanOrEqual(1100);
+		expect(parallel.ms).toBeLessThan(serial.ms * 0.6);
+		expect(shape(parallel.outDir, parallel.card)).toEqual(shape(serial.outDir, serial.card));
+		expect(parallel.card.cases.map((c) => c.id)).toEqual(idsOf(6));
+		expect(parallel.progress).toEqual(idsOf(6));
+		const files = shape(parallel.outDir, parallel.card).files;
+		expect(files.slice(0, 4)).toEqual([
+			"0001-product-c1-answer.json",
+			"0002-other-c1-answer.json",
+			"0003-product-c2-answer.json",
+			"0004-other-c2-answer.json",
+		]);
+	});
+
+	it("with one target, 6 cases of 100 ms take at least 600 ms serially and under 400 ms three at a time", async () => {
+		const serial = await run(6, 1, [fake("product")]);
+		expect(serial.ms).toBeGreaterThanOrEqual(600);
+		const parallel = await run(6, 3, [fake("product")]);
+		expect(parallel.ms).toBeLessThan(400);
+		expect(shape(parallel.outDir, parallel.card)).toEqual(shape(serial.outDir, serial.card));
+	});
+
+	it("keeps the targets of one case in order, and never has more cases in flight than asked", async () => {
+		const log: string[] = [];
+		await run(6, 2, [fake("a", log), fake("b", log)]);
+		for (const id of idsOf(6)) expect(log.indexOf(`a:${id}`)).toBeLessThan(log.indexOf(`b:${id}`));
+		// The first two cases start together; the third waits for a slot.
+		expect(log.slice(0, 2)).toEqual(["a:c1", "a:c2"]);
+		expect(log.indexOf("a:c3")).toBeGreaterThanOrEqual(4);
+	});
+
+	it("still ends the run as BLOCKED, with no unhandled rejection, when targets are blocked on several cases", async () => {
+		const unhandled: unknown[] = [];
+		const onUnhandled = (reason: unknown) => void unhandled.push(reason);
+		process.on("unhandledRejection", onUnhandled);
+		try {
+			const log: string[] = [];
+			await expect(run(8, 4, [fake("product", log, ["c3", "c4", "c5"])])).rejects.toThrow(BlockedError);
+			// A blocked run starts nothing new: the cases that were still queued never reach the target.
+			expect(log).not.toContain("product:c8");
+			// c1 is slow and c2 and c3 are rejected while the loop is still waiting on c1: they must not surface as
+			// unhandled rejections before it gets to them.
+			unhandled.length = 0;
+			await expect(run(4, 4, [fake("product", [], ["c2", "c3"], { c1: 300, c2: 20, c3: 20, c4: 20 })])).rejects.toThrow(
+				/product rejected c2/,
+			);
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			expect(unhandled).toEqual([]);
+		} finally {
+			process.off("unhandledRejection", onUnhandled);
+		}
+	});
+
+	it("exits 3 through the CLI when a credential is rejected at concurrency above 1", async () => {
+		const server = await startPlainServer((_req, res) => json(res, 401, { error: "no" }));
+		try {
+			const suite = tmp("conc-blocked");
+			mkdirSync(join(suite, "cases"));
+			for (const id of idsOf(4))
+				writeFileSync(join(suite, "cases", `${id}.json`), JSON.stringify({ ...feeCase, id, vars: undefined }));
+			writeFileSync(
+				join(suite, "witnessbox.yaml"),
+				`name: blocked\ntargets:\n  - name: product\n    http: { url: "${server.url}/ask", body: { q: "{{task}}" } }\n`,
+			);
+			const r = await capture(() => main(["run", suite, "--concurrency", "4", "--out", tmp("conc-blocked-out")]));
+			expect(r.code).toBe(3);
+			expect(r.err).toContain("rejected with HTTP 401");
+		} finally {
+			await server.close();
+		}
+	});
+
+	it("takes --concurrency and concurrency: only as a whole number of 1 or more", async () => {
+		const suite = tmp("conc-cfg");
+		mkdirSync(join(suite, "cases"));
+		writeFileSync(join(suite, "cases", "fee.json"), JSON.stringify({ ...feeCase, vars: undefined }));
+		const write = (extra: string) =>
+			writeFileSync(
+				join(suite, "witnessbox.yaml"),
+				`name: c\n${extra}targets:\n  - name: product\n    command: { argv: [node, "${AGENT}", "{{task}}"] }\n`,
+			);
+		write("concurrency: 3\n");
+		expect(loadConfig(join(suite, "witnessbox.yaml")).concurrency).toBe(3);
+		expect((await capture(() => main(["run", suite, "--out", tmp("conc-cfg-a")]))).code).toBe(0);
+		expect((await capture(() => main(["run", suite, "--concurrency", "2", "--out", tmp("conc-cfg-b")]))).code).toBe(0);
+		for (const bad of ["0", "-1", "1.5", "many"]) {
+			const r = await capture(() => main(["run", suite, "--concurrency", bad, "--out", tmp("conc-cfg-c")]));
+			expect(r.code).toBe(2);
+			expect(r.err).toContain("--concurrency");
+		}
+		write("concurrency: 0\n");
+		expect(() => loadConfig(join(suite, "witnessbox.yaml"))).toThrow(/concurrency/);
 	});
 });
