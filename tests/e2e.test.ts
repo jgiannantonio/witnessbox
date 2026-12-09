@@ -288,6 +288,37 @@ describe("CLI", () => {
 		expect(gate.out).toMatch(/^GATE PASS/);
 	});
 
+	it("rejects a blank, non-decimal or out-of-range --min-pass-rate instead of gating at 0", async () => {
+		const out = tmp("rate");
+		expect((await capture(() => main(["run", EXAMPLE, "--out", out]))).code).toBe(1);
+		const card = join(out, "scorecard.json");
+		// Before: "" and " " read as 0, which passed this failing run; 80 and -1 were accepted by gate.
+		for (const [raw, message] of [
+			["", /--min-pass-rate needs a number, got ""/],
+			[" ", /--min-pass-rate needs a number/],
+			["0x1", /--min-pass-rate needs a number/],
+			["80", /between 0 and 1 \(a fraction: 0\.8 for 80%\), got 80/],
+			["-1", /between 0 and 1/],
+		] as const) {
+			const gate = await capture(() => main(["gate", card, `--min-pass-rate=${raw}`]));
+			expect(gate.code, `gate --min-pass-rate=${JSON.stringify(raw)}`).toBe(2);
+			expect(gate.out).toBe("");
+			expect(gate.err).toMatch(message);
+		}
+		const ok = await capture(() => main(["gate", card, "--min-pass-rate", " 0.8 "]));
+		expect(ok.code).toBe(0);
+		expect(ok.out).toMatch(/^GATE PASS pass_rate=87\.5%/);
+		expect((await capture(() => main(["gate", card, "--min-pass-rate", "0.9"]))).code).toBe(1);
+		const runOut = join(tmp("rate-run"), "run");
+		const run = await capture(() => main(["run", EXAMPLE, "--out", runOut, "--min-pass-rate="]));
+		expect(run.code).toBe(2);
+		expect(run.err).toMatch(/--min-pass-rate needs a number/);
+		expect(existsSync(runOut)).toBe(false);
+		const timeout = await capture(() => main(["run", EXAMPLE, "--out", runOut, "--timeout", ""]));
+		expect(timeout.code).toBe(2);
+		expect(timeout.err).toMatch(/--timeout needs a number/);
+	});
+
 	it("run exits 0 with the known-failures list or --report-only", async () => {
 		const known = await capture(() =>
 			main(["run", EXAMPLE, "--out", tmp("cli2"), "--known-failures", join(EXAMPLE, "known-failures.yaml")]),

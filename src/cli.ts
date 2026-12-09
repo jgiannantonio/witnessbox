@@ -133,11 +133,22 @@ function settleKeys(keys: KeyReport): string[] {
 	return warnings;
 }
 
+/** A plain decimal such as 3, 0.8, -1 or 1e3. Number() alone reads "" and " " as 0 and "0x10" as 16. */
+const DECIMAL = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
+
 function numberFlag(v: Values, name: string): number | undefined {
 	const raw = v[name];
 	if (raw === undefined) return undefined;
-	const n = Number(raw);
-	if (typeof raw !== "string" || !Number.isFinite(n)) throw new UsageError(`--${name} needs a number`);
+	// A blank value, often an unset shell variable (`--min-pass-rate "$RATE"`), must not become 0.
+	const n = typeof raw === "string" && DECIMAL.test(raw.trim()) ? Number(raw.trim()) : Number.NaN;
+	if (!Number.isFinite(n)) throw new UsageError(`--${name} needs a number, got ${JSON.stringify(raw)}`);
+	return n;
+}
+
+function minPassRateFlag(v: Values): number | undefined {
+	const n = numberFlag(v, "min-pass-rate");
+	if (n !== undefined && (n < 0 || n > 1))
+		throw new UsageError(`--min-pass-rate must be between 0 and 1 (a fraction: 0.8 for 80%), got ${n}`);
 	return n;
 }
 
@@ -317,9 +328,7 @@ async function cmdRun(argv: string[]): Promise<number> {
 	const knownPath = values["known-failures"] ? resolve(values["known-failures"]) : config?.knownFailures;
 	const knownFailures = knownPath ? loadKnownFailures(knownPath, keys) : undefined;
 	const unknownKeys = settleKeys(keys);
-	const minPassRate = numberFlag(values, "min-pass-rate");
-	if (minPassRate !== undefined && (minPassRate < 0 || minPassRate > 1))
-		throw new UsageError("--min-pass-rate must be between 0 and 1");
+	const minPassRate = minPassRateFlag(values);
 	const maxAge = numberFlag(values, "max-source-age-days") ?? config?.maxSourceAgeDays;
 	const timeoutMs = numberFlag(values, "timeout");
 	const retries = retriesFlag(values) ?? config?.retries;
@@ -630,7 +639,7 @@ function cmdGate(argv: string[]): number {
 	} catch (err) {
 		throw new SpecError(`${file}: ${err instanceof Error ? err.message : String(err)}`);
 	}
-	const minPassRate = numberFlag(values, "min-pass-rate");
+	const minPassRate = minPassRateFlag(values);
 	const keys = keyReport(values);
 	const knownFailures = values["known-failures"] ? loadKnownFailures(values["known-failures"], keys) : undefined;
 	settleKeys(keys);
