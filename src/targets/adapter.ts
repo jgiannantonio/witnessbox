@@ -16,6 +16,8 @@ export interface TargetContext {
 	env: NodeJS.ProcessEnv;
 	/** Default per-request timeout; a target's own timeout wins. */
 	timeoutMs?: number;
+	/** Extra attempts after a transient HTTP failure (http targets only; default 2, 0 turns retries off). */
+	retries?: number;
 }
 
 export interface TargetCaseResult {
@@ -112,6 +114,11 @@ export function requestOutcome(o: {
 		text: o.view?.text ?? "",
 		json: o.view?.json ?? null,
 	};
+}
+
+/** The most requests any one call of a case took: 1 unless an http target had to retry. */
+export function attemptsOf(outcomes: ReadonlyArray<{ outcome: CallOutcome }>): number {
+	return Math.max(1, ...outcomes.map(({ outcome }) => Number(outcome.meta?.["attempts"]) || 1));
 }
 
 /** The Subject for a single-answer target (http, command). */

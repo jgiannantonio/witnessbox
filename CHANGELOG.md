@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- HTTP targets and the `http_judge` request retry transient failures: HTTP 408, 425, 429, 502, 503
+  and 504, and connection-level errors (reset, refused, broken pipe, DNS, connect timeout). Behaviour
+  change: the default is 2 retries, so a request may now be sent up to 3 times; `--retries 0` or
+  `retries: 0` in `witnessbox.yaml` restores single requests. A request that hits its own
+  `timeout_ms` is not retried, 401 and 403 still block after one request, and `mcp` and `command`
+  targets are never retried. Backoff is 500 ms, doubling, or the `Retry-After` header, never above
+  10 s. A retry is visible in the verdict: `attempts` on the case in `scorecard.json`, `meta.attempts`
+  in the saved response, and a line per target in the markdown scorecard.
+
 ### Fixed
 
 - Behaviour change: a `not_contains` check now fails on an empty answer (an empty or whitespace-only

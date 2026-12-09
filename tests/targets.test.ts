@@ -2,7 +2,7 @@
  * The non-MCP adapters (http, command, file), N-way runs and the http_judge grader.
  * Everything is local: an in-process HTTP server on 127.0.0.1 and a tiny node script.
  */
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -12,8 +12,9 @@ import { BlockedError } from "../src/errors.js";
 import { evaluateGate } from "../src/gate.js";
 import { createHttpJudge, httpJudgeFromConfig } from "../src/graders/http-judge.js";
 import { gradeCheck } from "../src/graders/index.js";
+import { isTransientTransportError, retryDelayMs } from "../src/http-request.js";
 import { runSuite } from "../src/runner.js";
-import { renderMarkdown, upgradeScorecard } from "../src/scorecard.js";
+import { renderMarkdown, upgradeScorecard, writeScorecard } from "../src/scorecard.js";
 import { CommandTarget, createTarget, HttpTarget } from "../src/targets/index.js";
 import type { CaseSpec, CheckSpec, TargetSpec } from "../src/types.js";
 import { json, type PlainServer, startPlainServer } from "./helpers/plain-http.js";
@@ -567,5 +568,257 @@ describe("CLI with non-MCP targets", () => {
 		const probe = await capture(() => main(["probe", d, "--out", tmp("cli-probe-out")]));
 		expect(probe.code).toBe(2);
 		expect(probe.err).toContain("MCP servers only");
+	});
+});
+
+describe("http retries", () => {
+	let server: PlainServer;
+	/** Statuses to answer with, in order; once spent, every request gets the 200 answer. */
+	let script: Array<{ status: number; headers?: Record<string, string> }> = [];
+	let hang = false;
+	beforeAll(async () => {
+		server = await startPlainServer((_req, res) => {
+			if (hang) return;
+			const next = script.shift();
+			if (next) return void res.writeHead(next.status, next.headers ?? {}).end("upstream said no");
+			json(res, 200, { answer: "It is $1.00 per day, so $4.00." });
+		});
+	});
+	afterAll(async () => {
+		await server.close();
+	});
+
+	const waits: number[] = [];
+	const sleep = async (ms: number) => void waits.push(ms);
+	const target = (over: Partial<Extract<TargetSpec, { kind: "http" }>["request"]> = {}, fetchImpl?: typeof fetch) =>
+		new HttpTarget(
+			{
+				name: "bot",
+				kind: "http",
+				request: { url: `${server.url}/ask`, method: "POST", headers: {}, body: { q: "{{task}}" }, ...over },
+				extract: "$.answer",
+			},
+			fetchImpl,
+			sleep,
+		);
+	const reset = (statuses: Array<{ status: number; headers?: Record<string, string> }> = []) => {
+		script = [...statuses];
+		hang = false;
+		waits.length = 0;
+		server.seen.length = 0;
+	};
+
+	it("returns the answer when a 503 is followed by a 200, and records the attempts", async () => {
+		reset([{ status: 503 }]);
+		const r = await target().runCase(feeCase, { env: {} });
+		expect(r.subject).toMatchObject({ ok: true, text: "It is $1.00 per day, so $4.00." });
+		expect(server.seen).toHaveLength(2);
+		expect(waits).toEqual([500]);
+		expect(r.outcomes[0]?.outcome.meta).toEqual({ http_status: 200, attempts: 2 });
+	});
+
+	it("gives up after the retries and says how many attempts it made", async () => {
+		reset([{ status: 503 }, { status: 503 }, { status: 503 }, { status: 503 }]);
+		const r = await target().runCase(feeCase, { env: {} });
+		expect(r.subject).toMatchObject({ ok: false });
+		expect((r.subject as { failure: string }).failure).toMatch(/^HTTP 503: .*\(after 3 attempts\)$/);
+		expect(server.seen).toHaveLength(3);
+		expect(waits).toEqual([500, 1000]);
+	});
+
+	it.each([408, 425, 429, 502, 503, 504])("retries HTTP %i", async (status) => {
+		reset([{ status }]);
+		const r = await target().runCase(feeCase, { env: {} });
+		expect(r.subject).toMatchObject({ ok: true });
+		expect(server.seen).toHaveLength(2);
+	});
+
+	it.each([400, 404, 500, 501])("never retries HTTP %i", async (status) => {
+		reset([{ status }]);
+		const r = await target().runCase(feeCase, { env: {} });
+		expect(r.subject).toMatchObject({ ok: false });
+		expect(server.seen).toHaveLength(1);
+		expect(waits).toEqual([]);
+		expect((r.subject as { failure: string }).failure).not.toContain("attempts");
+	});
+
+	it("blocks on a 401 after exactly one request", async () => {
+		reset([{ status: 401 }, { status: 401 }]);
+		await expect(target().runCase(feeCase, { env: {} })).rejects.toThrow(BlockedError);
+		expect(server.seen).toHaveLength(1);
+		reset([{ status: 403 }]);
+		await expect(target().runCase(feeCase, { env: {} })).rejects.toThrow(/rejected with HTTP 403/);
+		expect(server.seen).toHaveLength(1);
+	});
+
+	it("honours Retry-After in seconds and caps it at 10 s", async () => {
+		reset([{ status: 429, headers: { "Retry-After": "1" } }]);
+		expect((await target().runCase(feeCase, { env: {} })).subject).toMatchObject({ ok: true });
+		expect(waits).toEqual([1000]);
+		reset([{ status: 429, headers: { "Retry-After": "3600" } }]);
+		await target().runCase(feeCase, { env: {} });
+		expect(waits).toEqual([10_000]);
+	});
+
+	it("computes the wait: backoff doubles, Retry-After seconds or date replaces it, nothing exceeds 10 s", () => {
+		expect([0, 1, 2, 3].map((n) => retryDelayMs(n))).toEqual([500, 1000, 2000, 4000]);
+		expect(retryDelayMs(10)).toBe(10_000);
+		expect(retryDelayMs(0, "2")).toBe(2000);
+		expect(retryDelayMs(0, " 0 ")).toBe(0);
+		const now = Date.parse("2026-12-09T12:00:00Z");
+		expect(retryDelayMs(0, "Wed, 09 Dec 2026 12:00:03 GMT", now)).toBe(3000);
+		expect(retryDelayMs(0, "Wed, 09 Dec 2026 11:59:00 GMT", now)).toBe(0);
+		expect(retryDelayMs(0, "Wed, 09 Dec 2026 13:00:00 GMT", now)).toBe(10_000);
+		expect(retryDelayMs(1, "soon")).toBe(1000);
+	});
+
+	it("with retries 0 sends each request once, as before", async () => {
+		reset([{ status: 503 }]);
+		const r = await target().runCase(feeCase, { env: {}, retries: 0 });
+		expect(r.subject).toMatchObject({ ok: false });
+		expect((r.subject as { failure: string }).failure).toBe("HTTP 503: upstream said no");
+		expect(server.seen).toHaveLength(1);
+		expect(r.outcomes[0]?.outcome.meta).toEqual({ http_status: 503 });
+		reset([{ status: 503 }, { status: 503 }]);
+		await target().runCase(feeCase, { env: {}, retries: 1 });
+		expect(server.seen).toHaveLength(2);
+	});
+
+	it("does not retry a request that hit its own timeout", async () => {
+		reset();
+		hang = true;
+		const r = await target().runCase(feeCase, { env: {}, timeoutMs: 150 });
+		expect(server.seen).toHaveLength(1);
+		expect(waits).toEqual([]);
+		expect(r.outcomes[0]?.outcome.protocolError?.message).toBe("request failed: request timed out");
+		hang = false;
+	});
+
+	it("retries a dropped connection but not a request that timed out or a bad URL", async () => {
+		let calls = 0;
+		const reset_ = vi.fn(async () => {
+			calls += 1;
+			if (calls < 3)
+				throw new TypeError("fetch failed", {
+					cause: Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }),
+				});
+			return new Response(JSON.stringify({ answer: "It is $1.00 per day, so $4.00." }), { status: 200 });
+		});
+		reset();
+		const r = await target({}, reset_ as unknown as typeof fetch).runCase(feeCase, { env: {} });
+		expect(r.subject).toMatchObject({ ok: true });
+		expect(calls).toBe(3);
+		expect(r.outcomes[0]?.outcome.meta).toMatchObject({ attempts: 3 });
+
+		const net = (code: string) => new TypeError("fetch failed", { cause: { code } });
+		for (const code of ["ECONNRESET", "ECONNREFUSED", "EPIPE", "ETIMEDOUT", "EAI_AGAIN"])
+			expect(isTransientTransportError(net(code))).toBe(true);
+		expect(isTransientTransportError(new Error("socket hang up"))).toBe(true);
+		expect(isTransientTransportError(net("ERR_INVALID_URL"))).toBe(false);
+		expect(isTransientTransportError(new DOMException("timed out", "TimeoutError"))).toBe(false);
+		expect(isTransientTransportError(new DOMException("aborted", "AbortError"))).toBe(false);
+	});
+
+	it("retries a real refused connection, then reports it with the attempt count", async () => {
+		const gone = await startPlainServer((_req, res) => void res.end());
+		const url = gone.url;
+		await gone.close();
+		reset();
+		const t = new HttpTarget(
+			{ name: "down", kind: "http", request: { url: `${url}/ask`, method: "POST", headers: {}, body: { q: "x" } } },
+			undefined,
+			sleep,
+		);
+		const r = await t.runCase(feeCase, { env: {} });
+		expect(waits).toEqual([500, 1000]);
+		expect(r.outcomes[0]?.outcome.protocolError?.message).toMatch(/^request failed: .*\(after 3 attempts\)$/);
+	});
+
+	it("the http_judge request gets the same retries", async () => {
+		reset([{ status: 502 }]);
+		const judge = createHttpJudge(
+			{
+				request: { url: `${server.url}/judge`, method: "POST", headers: {}, body: { a: "{{answer}}" } },
+				probability: "$.p",
+			},
+			{},
+			(async (url: string | URL | Request, init?: RequestInit) => {
+				const res = await fetch(url, init);
+				return res.status === 200 ? new Response(JSON.stringify({ p: 0.9 }), { status: 200 }) : res;
+			}) as typeof fetch,
+			{ sleep },
+		);
+		expect(await judge.ask({ task: "t", fact: "f", question: "q", answer: "a" })).toBe(0.9);
+		expect(server.seen).toHaveLength(2);
+		expect(waits).toEqual([500]);
+	});
+
+	it("shows a rescued retry in scorecard.json and in the markdown scorecard", async () => {
+		reset([{ status: 503 }]);
+		const outDir = tmp("retry-card");
+		const card = await runSuite({
+			suite: "s",
+			cases: [feeCase, { ...feeCase, id: "second" }],
+			targets: [target()],
+			outDir,
+			env: {},
+			now: NOW,
+		});
+		expect(card.cases[0]?.status).toBe("PASS");
+		expect(card.cases[0]?.targets["bot"]?.attempts).toBe(2);
+		expect(card.cases[1]?.targets["bot"]).not.toHaveProperty("attempts");
+		writeScorecard(card, outDir, (x) => x);
+		const saved = JSON.parse(readFileSync(join(outDir, "scorecard.json"), "utf8")) as typeof card;
+		expect(saved.cases[0]?.targets["bot"]?.attempts).toBe(2);
+		expect(saved.cases[1]?.targets["bot"]).not.toHaveProperty("attempts");
+		expect(renderMarkdown(card)).toContain("- bot: 1 case(s) answered only after a retry");
+		reset();
+		const clean = await runSuite({
+			suite: "s",
+			cases: [feeCase],
+			targets: [target()],
+			outDir: tmp("clean"),
+			env: {},
+			now: NOW,
+		});
+		expect(renderMarkdown(clean)).not.toContain("after a retry");
+	});
+
+	it("flows through the CLI: on by default, off with --retries 0 or retries: 0", async () => {
+		const suite = tmp("retry-suite");
+		const write = (retries?: number) => {
+			writeFileSync(
+				join(suite, "witnessbox.yaml"),
+				`name: flaky\n${retries === undefined ? "" : `retries: ${retries}\n`}targets:\n  - name: product\n    http: { url: "${server.url}/ask", body: { q: "{{task}}" }, extract: "$.answer" }\n`,
+			);
+		};
+		mkdirSync(join(suite, "cases"));
+		writeFileSync(
+			join(suite, "cases", "fee.json"),
+			JSON.stringify({ ...feeCase, vars: undefined, checks: [feeCase.checks[0]] }),
+		);
+		write();
+		reset([{ status: 503 }]);
+		const ok = await capture(() => main(["run", suite, "--out", tmp("retry-cli-a")]));
+
+		expect(ok.code).toBe(0);
+		expect(ok.out).toContain("- product: 1 case(s) answered only after a retry");
+
+		reset([{ status: 503 }]);
+		const off = await capture(() => main(["run", suite, "--retries", "0", "--out", tmp("retry-cli-b")]));
+		expect(off.code).toBe(1);
+		expect(off.out).toContain("HTTP 503");
+		expect(off.out).not.toContain("after a retry");
+
+		write(0);
+		reset([{ status: 503 }]);
+		expect((await capture(() => main(["run", suite, "--out", tmp("retry-cli-c")]))).code).toBe(1);
+		expect(loadConfig(join(suite, "witnessbox.yaml")).retries).toBe(0);
+		write(-1);
+		expect(() => loadConfig(join(suite, "witnessbox.yaml"))).toThrow(/retries/);
+		write();
+		const bad = await capture(() => main(["run", suite, "--retries", "1.5", "--out", tmp("retry-cli-d")]));
+		expect(bad.code).toBe(2);
+		expect(bad.err).toContain("--retries");
 	});
 });

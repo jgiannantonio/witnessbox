@@ -37,6 +37,8 @@ export interface CallRow {
 
 export interface TargetCaseRow {
 	status: TargetCaseStatus;
+	/** Only when a request needed more than one attempt (an http target retried a transient failure). */
+	attempts?: number;
 	error?: string;
 	calls: CallRow[];
 }
@@ -241,6 +243,13 @@ export function renderMarkdown(card: Scorecard): string {
 	if (totals.some((t) => t.checks_errored))
 		out.push(row(["Checks errored", ...totals.map((t) => String(t.checks_errored))]));
 	out.push("");
+	for (const n of names) {
+		const retried = card.cases.map((c) => c.targets[n]).filter((r): r is TargetCaseRow => (r?.attempts ?? 1) > 1);
+		const rescued = retried.filter((r) => !r.error && r.calls.every((x) => x.ok)).length;
+		if (rescued) out.push(`- ${n}: ${rescued} case(s) answered only after a retry`);
+		if (retried.length > rescued) out.push(`- ${n}: ${retried.length - rescued} case(s) still failed after retries`);
+	}
+	if (card.cases.some((c) => Object.values(c.targets).some((r) => (r.attempts ?? 1) > 1))) out.push("");
 
 	if (card.gate) {
 		const g = card.gate;

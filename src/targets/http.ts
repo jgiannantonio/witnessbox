@@ -22,6 +22,7 @@ export class HttpTarget implements Target {
 	constructor(
 		readonly spec: HttpSpec,
 		private readonly fetchImpl?: typeof fetch,
+		private readonly sleep?: (ms: number) => Promise<void>,
 	) {}
 
 	get name(): string {
@@ -47,24 +48,27 @@ export class HttpTarget implements Target {
 			r = await sendRequest(this.spec.request, caseLookup(c), ctx.env, {
 				timeoutMs: ctx.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS,
 				where: `target ${this.name}`,
+				...(ctx.retries !== undefined ? { retries: ctx.retries } : {}),
+				...(this.sleep ? { sleep: this.sleep } : {}),
 				...(this.fetchImpl ? { fetchImpl: this.fetchImpl } : {}),
 			});
 		} catch (err) {
 			if (err instanceof Error && err.name === "BlockedError") throw err;
 			return { outcomes: [], subject: null, error: err instanceof Error ? err.message : String(err) };
 		}
+		const after = r.attempts > 1 ? ` (after ${r.attempts} attempts)` : "";
 		const common = {
 			tool: `${r.request.method} ${r.request.url}`,
 			args: r.request.body !== undefined ? { body: r.request.body } : {},
 			rawText: r.bodyText,
 			rawJson: r.json,
 			elapsedMs: r.elapsedMs,
-			meta: { http_status: r.status },
+			meta: { http_status: r.status, ...(r.attempts > 1 ? { attempts: r.attempts } : {}) },
 		};
 		let outcome: ReturnType<typeof requestOutcome>;
-		if (r.error) outcome = requestOutcome({ ...common, transportError: `request failed: ${r.error}` });
+		if (r.error) outcome = requestOutcome({ ...common, transportError: `request failed: ${r.error}${after}` });
 		else if (r.status === null || r.status < 200 || r.status > 299)
-			outcome = requestOutcome({ ...common, failure: `HTTP ${r.status}: ${r.bodyText.slice(0, 300)}` });
+			outcome = requestOutcome({ ...common, failure: `HTTP ${r.status}: ${r.bodyText.slice(0, 300)}${after}` });
 		else {
 			const view = extractAnswer(r.bodyText, r.json, this.spec.extract);
 			outcome =
