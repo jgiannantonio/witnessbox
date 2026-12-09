@@ -527,6 +527,10 @@ async function cmdRecord(argv: string[]): Promise<number> {
 			if (s?.kind === "product" && r.outcomes.every((o) => o.outcome.ok))
 				text = r.outcomes.map((o) => o.outcome.text).join("\n");
 			else if (s?.kind === "answer" && s.ok) text = s.text;
+			if (text !== null && text.trim() === "") {
+				failed.push(`${c.id}: empty answer`);
+				continue;
+			}
 			if (text === null) {
 				const why = r.error ?? (s?.kind === "answer" ? s.failure : undefined) ?? "a call failed";
 				failed.push(`${c.id}: ${why}`);

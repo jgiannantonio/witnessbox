@@ -88,6 +88,8 @@ function gradeText(g: GraderSpec, text: string): GradeResult | null {
 				: fail(`does not contain "${g.value}": ${short(text.replace(/\s+/g, " "), 140)}`);
 		}
 		case "not_contains": {
+			// An empty answer contains nothing, so it would pass every must-not-say check vacuously.
+			if (text.trim() === "") return fail("the answer is empty, so this must-not-say check has nothing to judge");
 			const hay = norm(text, g.case_sensitive ?? false);
 			const needle = norm(g.value, g.case_sensitive ?? false);
 			const at = hay.indexOf(needle);

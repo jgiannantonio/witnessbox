@@ -228,6 +228,14 @@ describe("command target", () => {
 		expect(viaStdin.subject).toMatchObject({ ok: true, text: "The DVD late fee is $1.00 a day, so $4.00." });
 	});
 
+	it("an empty answer fails a not_contains check", async () => {
+		const r = await cmd(["--empty"]).runCase(feeCase, { env: process.env });
+		expect(r.subject).toMatchObject({ kind: "answer", text: "" });
+		const g = await gradeCheck(check({ type: "not_contains", value: "$0.50" }), r.subject as never, { task: "t" });
+		expect(g.status).toBe("fail");
+		expect(g.detail).toContain("empty");
+	});
+
 	it("extracts from JSON stdout and exposes the JSON to path graders", async () => {
 		const r = await cmd(["--json", "{{task}}"], { extract: "$.answer" }).runCase(feeCase, { env: process.env });
 		expect(r.subject).toMatchObject({ ok: true, text: "The DVD late fee is $1.00 a day, so $4.00." });
@@ -532,6 +540,16 @@ describe("CLI with non-MCP targets", () => {
 		expect(r.code).toBe(0);
 		expect(r.out).toContain("**product** (command, gated)");
 		expect(r.out).toContain("Checks passed | 2/2");
+	});
+
+	it("record refuses to save an empty answer and exits 1", async () => {
+		const caseFile = join(tmp("rec-empty"), "fee.json");
+		writeFileSync(caseFile, JSON.stringify({ ...feeCase, vars: undefined }));
+		const answers = join(tmp("rec-empty-out"), "answers.yaml");
+		const r = await capture(() => main(["record", caseFile, "--command", `node "${AGENT}" --empty`, "--out", answers]));
+		expect(r.code).toBe(1);
+		expect(r.out).toContain("not recorded: dvd-fee: empty answer");
+		expect(readFileSync(answers, "utf8")).not.toContain("dvd-fee:");
 	});
 
 	it("--target filters a suite; probe refuses a suite without an MCP target", async () => {
