@@ -29,6 +29,9 @@ script, never a real service.
 - Graders must be deterministic and must never throw: a broken check is an `error` result.
 - A check that cannot run must not pass. Prefer failing loudly at case load over guessing.
 - Nothing secret may reach stdout, a transcript or a scorecard. Route output through the redactor.
+- A key a parser reads must be in that level's allowed list in `src/case.ts` (`CASE_KEYS`,
+  `GRADER_OPTION_KEYS`, and so on). Parsers read a mapping only through `guard`, which fails the first
+  test that reads an unlisted key, and anything not listed is reported as an unknown key.
 - Keep runtime dependencies to the MCP SDK and the YAML parser.
 - Add a CHANGELOG entry under "Unreleased" for user-visible changes.
 

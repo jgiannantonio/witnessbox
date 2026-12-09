@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** an unknown key in `witnessbox.yaml`, a case file, a recorded answers file or a
+  known-failures file is now an error. Before, a typo was silently ignored: `gat: product` gated the
+  wrong target, `timeot_ms:` set no timeout, `case_sensitve: true` changed nothing, and `validate` said
+  OK while `run` passed. Now `validate` exits 2 and `run`, `record`, `gate`, `probe` and `call` exit 2
+  before contacting any target, listing every unknown key with its file, its path and a "did you
+  mean" suggestion when an allowed key is within two edits. A suite that carries a stray key must
+  remove it, or pass `--allow-unknown-keys` (or set `allow_unknown_keys: true` in
+  `witnessbox.yaml`), which turns the errors into warnings on stderr and in the scorecard header
+  (`unknown_keys` in `scorecard.json`). The library parsers (`parseCase`, `parseGrader`,
+  `parseTarget`, `loadConfig` and the rest) throw `UnknownKeysError` (a `SpecError`) the same way,
+  and accept an optional `KeyReport` to collect or allow them.
+
 ### Added
 
 - `--concurrency <n>` on `run` (and `concurrency:` in `witnessbox.yaml`) puts up to n cases to the

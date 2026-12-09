@@ -5,3 +5,11 @@ export class BlockedError extends Error {
 		this.name = "BlockedError";
 	}
 }
+
+/** A suite file (config, case, baseline, known failures) is invalid: report it, never score it. */
+export class SpecError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "SpecError";
+	}
+}

@@ -83,6 +83,8 @@ export interface Scorecard {
 	cases: CaseRow[];
 	/** `<case>/<check>` keys whose source is older than max_source_age_days. */
 	stale_checks: string[];
+	/** Unknown keys in the suite files that were allowed (`--allow-unknown-keys`): each one is ignored. */
+	unknown_keys?: string[];
 	gate?: GateResult;
 }
 
@@ -232,6 +234,12 @@ export function renderMarkdown(card: Scorecard): string {
 	else {
 		out.push("- Targets:");
 		for (const t of card.targets) out.push(`  - ${describeTarget(t)}`);
+	}
+	if (card.unknown_keys?.length) {
+		out.push(
+			`- Warning: ${card.unknown_keys.length} unknown key(s) in the suite files were ignored because unknown keys are allowed (--allow-unknown-keys). A misspelled key changes nothing, so check these:`,
+		);
+		for (const u of card.unknown_keys) out.push(`  - ${u}`);
 	}
 	out.push("");
 	const totals = names.map((n) => card.totals[n] as Tally);

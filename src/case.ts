@@ -7,7 +7,9 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
+import { SpecError } from "./errors.js";
 import { parseJsonPath } from "./jsonpath.js";
+import { guard, KeyReport } from "./keys.js";
 import { checkPlaceholders } from "./template.js";
 import type {
 	BaselineFile,
@@ -24,12 +26,7 @@ import type {
 	VarValue,
 } from "./types.js";
 
-export class SpecError extends Error {
-	constructor(message: string) {
-		super(message);
-		this.name = "SpecError";
-	}
-}
+export { SpecError };
 
 const CASE_EXTENSIONS = new Set([".yaml", ".yml", ".json"]);
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -38,6 +35,57 @@ const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 type Obj = Record<string, unknown>;
 
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * The keys each parsed level accepts, in one place per level. A parser reads its level only through
+ * `guard` with one of these lists, so a key the parser reads but the list lacks fails its first test,
+ * and a key in a file but not in the list is reported as unknown.
+ */
+const CASE_KEYS = ["id", "title", "task", "calls", "checks", "tags", "vars"] as const;
+const CALL_KEYS = ["id", "tool", "args"] as const;
+const CHECK_KEYS = ["id", "fact", "source", "grader"] as const;
+const SOURCE_KEYS = ["url", "as_of", "note"] as const;
+const BASELINE_KEYS = ["label", "answers", "model", "recorded_at", "notes"] as const;
+const KNOWN_FAILURES_KEYS = ["known_failures"] as const;
+const KNOWN_FAILURE_KEYS = ["key", "reason"] as const;
+const SERVER_KEYS = ["stdio", "http"] as const;
+const STDIO_KEYS = ["command", "args", "env", "cwd"] as const;
+const SERVER_HTTP_KEYS = ["url", "bearer_env", "headers"] as const;
+const HTTP_REQUEST_KEYS = ["url", "method", "headers", "body", "timeout_ms"] as const;
+const COMMAND_KEYS = ["argv", "stdin", "env", "cwd", "timeout_ms", "extract"] as const;
+const START_KEYS = ["argv", "cwd", "env", "wait_for", "timeout_ms"] as const;
+const PROBE_KEYS = ["skip", "max_bytes", "max_tokens"] as const;
+const TARGET_KEYS = ["name", "label", "mcp", "http", "command", "file"] as const;
+const CONFIG_KEYS = [
+	"name",
+	"cases",
+	"baseline",
+	"known_failures",
+	"max_source_age_days",
+	"retries",
+	"concurrency",
+	"probe",
+	"server",
+	"targets",
+	"gate",
+	"start",
+	"http_judge",
+	"redact_env",
+	"allow_unknown_keys",
+] as const;
+
+/** What each grader type accepts; every type also takes `type` and `call`. */
+export const GRADER_OPTION_KEYS = {
+	contains: ["value", "case_sensitive"],
+	not_contains: ["value", "case_sensitive"],
+	regex: ["pattern", "flags"],
+	json_path: ["path", "equals", "one_of", "matches", "exists", "match"],
+	numeric: ["expected", "tolerance", "tolerance_pct", "path", "pattern"],
+	tool_ok: [],
+	probability: ["path", "expected", "threshold"],
+	llm_judge: ["rubric"],
+	http_judge: ["question", "expected", "threshold"],
+} as const;
 
 /** Parse YAML or JSON text by file extension (YAML is a superset, so unknown extensions use it). */
 export function parseDocument(text: string, file: string): unknown {
@@ -100,8 +148,9 @@ function dateString(v: unknown): unknown {
 	return v instanceof Date && !Number.isNaN(v.getTime()) ? v.toISOString().slice(0, 10) : v;
 }
 
-function parseSource(raw: unknown, where: string): SourceRef {
-	if (!isObj(raw)) throw new SpecError(`${where}: "source" must be an object with url and as_of`);
+function parseSource(rawSource: unknown, where: string, keys: KeyReport): SourceRef {
+	if (!isObj(rawSource)) throw new SpecError(`${where}: "source" must be an object with url and as_of`);
+	const raw = guard(rawSource, SOURCE_KEYS, `${where}.source`, keys);
 	const url = str(raw, "url", `${where}.source`) as string;
 	if (!/^https?:\/\//.test(url)) throw new SpecError(`${where}.source: url must start with http(s)://`);
 	const asOf = dateString(raw["as_of"]);
@@ -129,10 +178,17 @@ function threshold(raw: Obj, where: string): number | undefined {
 	return t;
 }
 
-export function parseGrader(raw: unknown, where: string): GraderSpec {
-	if (!isObj(raw)) throw new SpecError(`${where}: "grader" must be an object with a type`);
-	const type = raw["type"];
-	const call = str(raw, "call", where, false);
+export function parseGrader(raw: unknown, where: string, keys?: KeyReport): GraderSpec {
+	return KeyReport.scope(keys, (k) => graderSpec(raw, where, k));
+}
+
+function graderSpec(rawGrader: unknown, where: string, keys: KeyReport): GraderSpec {
+	if (!isObj(rawGrader)) throw new SpecError(`${where}: "grader" must be an object with a type`);
+	const type = rawGrader["type"];
+	const options = GRADER_OPTION_KEYS[type as keyof typeof GRADER_OPTION_KEYS];
+	// An unknown type is reported by the default case below; its other keys mean nothing yet.
+	const raw = guard(rawGrader, options ? ["type", "call", ...options] : ["type"], where, keys);
+	const call = options ? str(raw, "call", where, false) : undefined;
 	const withCall = call ? { call } : {};
 	switch (type) {
 		case "contains":
@@ -230,8 +286,9 @@ export function parseGrader(raw: unknown, where: string): GraderSpec {
 	}
 }
 
-function parseCall(raw: unknown, where: string): CallSpec {
-	if (!isObj(raw)) throw new SpecError(`${where}: each call must be an object`);
+function parseCall(rawCall: unknown, where: string, keys: KeyReport): CallSpec {
+	if (!isObj(rawCall)) throw new SpecError(`${where}: each call must be an object`);
+	const raw = guard(rawCall, CALL_KEYS, where, keys);
 	const id = str(raw, "id", where) as string;
 	if (!ID_PATTERN.test(id)) throw new SpecError(`${where}: call id "${id}" has invalid characters`);
 	const tool = str(raw, "tool", where) as string;
@@ -240,13 +297,14 @@ function parseCall(raw: unknown, where: string): CallSpec {
 	return { id, tool, args };
 }
 
-function parseCheck(raw: unknown, where: string, callIds: Set<string>): CheckSpec {
-	if (!isObj(raw)) throw new SpecError(`${where}: each check must be an object`);
+function parseCheck(rawCheck: unknown, where: string, callIds: Set<string>, keys: KeyReport): CheckSpec {
+	if (!isObj(rawCheck)) throw new SpecError(`${where}: each check must be an object`);
+	const raw = guard(rawCheck, CHECK_KEYS, where, keys);
 	const id = str(raw, "id", where) as string;
 	const at = `${where} (check ${id})`;
 	const fact = str(raw, "fact", at) as string;
-	const source = parseSource(raw["source"], at);
-	const grader = parseGrader(raw["grader"], `${at}.grader`);
+	const source = parseSource(raw["source"], at, keys);
+	const grader = graderSpec(raw["grader"], `${at}.grader`, keys);
 	if ("call" in grader && grader.call && !callIds.has(grader.call))
 		throw new SpecError(`${at}.grader: call "${grader.call}" is not one of this case's calls`);
 	const isPath =
@@ -257,8 +315,14 @@ function parseCheck(raw: unknown, where: string, callIds: Set<string>): CheckSpe
 }
 
 /** Validate one parsed case document. */
-export function parseCase(raw: unknown, file = "<case>"): CaseSpec {
-	if (!isObj(raw)) throw new SpecError(`${file}: a case must be a mapping`);
+export function parseCase(raw: unknown, file = "<case>", keys?: KeyReport): CaseSpec {
+	return KeyReport.scope(keys, (k) => caseSpec(raw, file, k));
+}
+
+function caseSpec(rawCase: unknown, file: string, keys: KeyReport): CaseSpec {
+	if (!isObj(rawCase)) throw new SpecError(`${file}: a case must be a mapping`);
+	keys.file = file;
+	const raw = guard(rawCase, CASE_KEYS, file, keys);
 	const id = str(raw, "id", file) as string;
 	if (!ID_PATTERN.test(id)) throw new SpecError(`${file}: case id "${id}" has invalid characters`);
 	const where = `${file} (case ${id})`;
@@ -266,7 +330,7 @@ export function parseCase(raw: unknown, file = "<case>"): CaseSpec {
 	const task = str(raw, "task", where) as string;
 	const rawCalls = raw["calls"] ?? [];
 	if (!Array.isArray(rawCalls)) throw new SpecError(`${where}: "calls" must be a list`);
-	const calls = rawCalls.map((c, i) => parseCall(c, `${where}.calls[${i}]`));
+	const calls = rawCalls.map((c, i) => parseCall(c, `${where}.calls[${i}]`, keys));
 	const callIds = new Set<string>();
 	for (const c of calls) {
 		if (callIds.has(c.id)) throw new SpecError(`${where}: duplicate call id "${c.id}"`);
@@ -275,7 +339,7 @@ export function parseCase(raw: unknown, file = "<case>"): CaseSpec {
 	const rawChecks = raw["checks"];
 	if (!Array.isArray(rawChecks) || rawChecks.length === 0)
 		throw new SpecError(`${where}: "checks" must be a non-empty list`);
-	const checks = rawChecks.map((c, i) => parseCheck(c, `${where}.checks[${i}]`, callIds));
+	const checks = rawChecks.map((c, i) => parseCheck(c, `${where}.checks[${i}]`, callIds, keys));
 	const checkIds = new Set<string>();
 	for (const c of checks) {
 		if (checkIds.has(c.id)) throw new SpecError(`${where}: duplicate check id "${c.id}"`);
@@ -327,8 +391,12 @@ export function findCaseFiles(paths: string[]): string[] {
 }
 
 /** Load every case under the given paths; case ids must be unique across the suite. */
-export function loadCases(paths: string[]): CaseSpec[] {
-	const cases = findCaseFiles(paths).map((f) => parseCase(parseDocument(readFileSync(f, "utf8"), f), f));
+export function loadCases(paths: string[], keys?: KeyReport): CaseSpec[] {
+	return KeyReport.scope(keys, (k) => casesFrom(paths, k));
+}
+
+function casesFrom(paths: string[], keys: KeyReport): CaseSpec[] {
+	const cases = findCaseFiles(paths).map((f) => caseSpec(parseDocument(readFileSync(f, "utf8"), f), f, keys));
 	if (cases.length === 0) throw new SpecError(`no case files found in ${paths.join(", ")}`);
 	const seen = new Map<string, string>();
 	for (const c of cases) {
@@ -339,8 +407,14 @@ export function loadCases(paths: string[]): CaseSpec[] {
 	return cases;
 }
 
-export function parseBaseline(raw: unknown, file = "<baseline>"): BaselineFile {
-	if (!isObj(raw)) throw new SpecError(`${file}: a baseline file must be a mapping`);
+export function parseBaseline(raw: unknown, file = "<baseline>", keys?: KeyReport): BaselineFile {
+	return KeyReport.scope(keys, (k) => baselineFile(raw, file, k));
+}
+
+function baselineFile(rawBaseline: unknown, file: string, keys: KeyReport): BaselineFile {
+	if (!isObj(rawBaseline)) throw new SpecError(`${file}: a baseline file must be a mapping`);
+	keys.file = file;
+	const raw = guard(rawBaseline, BASELINE_KEYS, file, keys);
 	const label = str(raw, "label", file) as string;
 	const answers = raw["answers"];
 	if (!isObj(answers)) throw new SpecError(`${file}: "answers" must map case ids to answer text`);
@@ -361,8 +435,8 @@ export function parseBaseline(raw: unknown, file = "<baseline>"): BaselineFile {
 	};
 }
 
-export function loadBaseline(file: string): BaselineFile {
-	return parseBaseline(parseDocument(readFileSync(file, "utf8"), file), file);
+export function loadBaseline(file: string, keys?: KeyReport): BaselineFile {
+	return parseBaseline(parseDocument(readFileSync(file, "utf8"), file), file, keys);
 }
 
 export interface KnownFailure {
@@ -371,13 +445,19 @@ export interface KnownFailure {
 	reason: string;
 }
 
-export function parseKnownFailures(raw: unknown, file = "<known failures>"): KnownFailure[] {
-	const list = isObj(raw) ? raw["known_failures"] : raw;
+export function parseKnownFailures(raw: unknown, file = "<known failures>", keys?: KeyReport): KnownFailure[] {
+	return KeyReport.scope(keys, (k) => knownFailures(raw, file, k));
+}
+
+function knownFailures(raw: unknown, file: string, keys: KeyReport): KnownFailure[] {
+	keys.file = file;
+	const list = isObj(raw) ? guard(raw, KNOWN_FAILURES_KEYS, file, keys)["known_failures"] : raw;
 	if (!Array.isArray(list)) throw new SpecError(`${file}: expected a known_failures list`);
 	const seen = new Set<string>();
-	return list.map((k, i) => {
+	return list.map((entry, i) => {
 		const where = `${file}: known_failures[${i}]`;
-		if (!isObj(k)) throw new SpecError(`${where} must be an object with key and reason`);
+		if (!isObj(entry)) throw new SpecError(`${where} must be an object with key and reason`);
+		const k = guard(entry, KNOWN_FAILURE_KEYS, where, keys);
 		const key = str(k, "key", where) as string;
 		if (!/^[^/]+\/[^/]+$/.test(key)) throw new SpecError(`${where}: key must be <case>/<check>`);
 		const reason = str(k, "reason", where) as string;
@@ -387,8 +467,8 @@ export function parseKnownFailures(raw: unknown, file = "<known failures>"): Kno
 	});
 }
 
-export function loadKnownFailures(file: string): KnownFailure[] {
-	return parseKnownFailures(parseDocument(readFileSync(file, "utf8"), file), file);
+export function loadKnownFailures(file: string, keys?: KeyReport): KnownFailure[] {
+	return parseKnownFailures(parseDocument(readFileSync(file, "utf8"), file), file, keys);
 }
 
 export interface SuiteConfig {
@@ -415,6 +495,8 @@ export interface SuiteConfig {
 	retries?: number;
 	/** Cases put to the targets at once (default 1). */
 	concurrency?: number;
+	/** Unknown keys in suite files are warnings, not errors (`allow_unknown_keys: true`). */
+	allowUnknownKeys?: boolean;
 	probe?: {
 		skip?: string[];
 		maxBytes?: number;
@@ -435,10 +517,15 @@ export function findConfig(path: string): string | null {
 	return null;
 }
 
-export function parseServer(raw: unknown, where: string, baseDir: string): ServerSpec {
-	if (!isObj(raw)) throw new SpecError(`${where}: server must have either stdio or http`);
+export function parseServer(raw: unknown, where: string, baseDir: string, keys?: KeyReport): ServerSpec {
+	return KeyReport.scope(keys, (k) => serverSpec(raw, where, baseDir, k));
+}
+
+function serverSpec(rawServer: unknown, where: string, baseDir: string, keys: KeyReport): ServerSpec {
+	if (!isObj(rawServer)) throw new SpecError(`${where}: server must have either stdio or http`);
+	const raw = guard(rawServer, SERVER_KEYS, where, keys);
 	if (isObj(raw["stdio"])) {
-		const s = raw["stdio"];
+		const s = guard(raw["stdio"], STDIO_KEYS, `${where}.stdio`, keys);
 		const command = str(s, "command", `${where}.stdio`) as string;
 		const args = s["args"] ?? [];
 		if (!Array.isArray(args) || args.some((a) => typeof a !== "string"))
@@ -455,7 +542,7 @@ export function parseServer(raw: unknown, where: string, baseDir: string): Serve
 		};
 	}
 	if (isObj(raw["http"])) {
-		const h = raw["http"];
+		const h = guard(raw["http"], SERVER_HTTP_KEYS, `${where}.http`, keys);
 		const url = str(h, "url", `${where}.http`) as string;
 		if (!/^https?:\/\//.test(url)) throw new SpecError(`${where}.http: url must start with http(s)://`);
 		const bearerEnv = str(h, "bearer_env", `${where}.http`, false);
@@ -494,7 +581,20 @@ function wrap<T>(where: string, fn: () => T): T {
 
 const CASE_PLACEHOLDERS = ["task", "id", "title", "vars"];
 
-export function parseHttpRequest(raw: Obj, where: string, placeholders: readonly string[]): HttpRequestSpec {
+export function parseHttpRequest(
+	rawRequest: Obj,
+	where: string,
+	placeholders: readonly string[],
+	extraKeys: readonly string[] = [],
+	keys?: KeyReport,
+): HttpRequestSpec {
+	return KeyReport.scope(keys, (k) => {
+		const raw = guard(rawRequest, [...HTTP_REQUEST_KEYS, ...extraKeys], where, k);
+		return httpRequest(raw, where, placeholders);
+	});
+}
+
+function httpRequest(raw: Obj, where: string, placeholders: readonly string[]): HttpRequestSpec {
 	const url = str(raw, "url", where) as string;
 	if (!/^https?:\/\//.test(url)) throw new SpecError(`${where}: url must start with http(s)://`);
 	const body = raw["body"];
@@ -522,9 +622,14 @@ export function parseHttpRequest(raw: Obj, where: string, placeholders: readonly
 
 const TARGET_KINDS = ["mcp", "http", "command", "file"] as const;
 
-export function parseTarget(raw: unknown, where: string, baseDir: string): TargetSpec {
-	if (!isObj(raw))
+export function parseTarget(raw: unknown, where: string, baseDir: string, keys?: KeyReport): TargetSpec {
+	return KeyReport.scope(keys, (k) => targetSpec(raw, where, baseDir, k));
+}
+
+function targetSpec(rawTarget: unknown, where: string, baseDir: string, keys: KeyReport): TargetSpec {
+	if (!isObj(rawTarget))
 		throw new SpecError(`${where}: a target must be a mapping with a name and one of ${TARGET_KINDS.join(", ")}`);
+	const raw = guard(rawTarget, TARGET_KEYS, where, keys);
 	const name = str(raw, "name", where) as string;
 	if (!ID_PATTERN.test(name)) throw new SpecError(`${where}: target name "${name}" has invalid characters`);
 	const at = `${where} (target ${name})`;
@@ -537,27 +642,29 @@ export function parseTarget(raw: unknown, where: string, baseDir: string): Targe
 	const body = raw[kind];
 	switch (kind) {
 		case "mcp":
-			return { ...base, kind, server: parseServer(body, `${at}.mcp`, baseDir) };
+			return { ...base, kind, server: serverSpec(body, `${at}.mcp`, baseDir, keys) };
 		case "http": {
 			if (!isObj(body)) throw new SpecError(`${at}.http must be a mapping`);
-			const request = parseHttpRequest(body, `${at}.http`, CASE_PLACEHOLDERS);
-			const extract = str(body, "extract", `${at}.http`, false);
+			const http = guard(body, [...HTTP_REQUEST_KEYS, "extract"], `${at}.http`, keys);
+			const request = httpRequest(http, `${at}.http`, CASE_PLACEHOLDERS);
+			const extract = str(http, "extract", `${at}.http`, false);
 			if (extract) checkPath(extract, `${at}.http.extract`);
 			return { ...base, kind, request, ...(extract ? { extract } : {}) };
 		}
 		case "command": {
 			if (!isObj(body)) throw new SpecError(`${at}.command must be a mapping with argv`);
 			const w = `${at}.command`;
-			const argv = strList(body["argv"], `${w}.argv`);
-			const stdin = body["stdin"];
+			const cmd = guard(body, COMMAND_KEYS, w, keys);
+			const argv = strList(cmd["argv"], `${w}.argv`);
+			const stdin = cmd["stdin"];
 			if (stdin !== undefined && typeof stdin !== "string") throw new SpecError(`${w}.stdin must be a string`);
 			wrap(w, () => checkPlaceholders([argv, stdin], CASE_PLACEHOLDERS, w));
 			if (/\{\{/.test(argv[0] as string))
 				throw new SpecError(`${w}.argv: the program (argv[0]) cannot be a placeholder`);
-			const env = strMap(body["env"], `${w}.env`);
-			const cwd = str(body, "cwd", w, false);
-			const timeoutMs = num(body, "timeout_ms", w, false);
-			const extract = str(body, "extract", w, false);
+			const env = strMap(cmd["env"], `${w}.env`);
+			const cwd = str(cmd, "cwd", w, false);
+			const timeoutMs = num(cmd, "timeout_ms", w, false);
+			const extract = str(cmd, "extract", w, false);
 			if (extract) checkPath(extract, `${w}.extract`);
 			return {
 				...base,
@@ -578,8 +685,9 @@ export function parseTarget(raw: unknown, where: string, baseDir: string): Targe
 	}
 }
 
-function parseStart(raw: unknown, where: string, baseDir: string): StartSpec {
-	if (!isObj(raw)) throw new SpecError(`${where} must be a mapping with argv`);
+function parseStart(rawStart: unknown, where: string, baseDir: string, keys: KeyReport): StartSpec {
+	if (!isObj(rawStart)) throw new SpecError(`${where} must be a mapping with argv`);
+	const raw = guard(rawStart, START_KEYS, where, keys);
 	const argv = strList(raw["argv"], `${where}.argv`);
 	const cwd = str(raw, "cwd", where, false);
 	const env = strMap(raw["env"], `${where}.env`);
@@ -595,18 +703,36 @@ function parseStart(raw: unknown, where: string, baseDir: string): StartSpec {
 	};
 }
 
-export function parseHttpJudge(raw: unknown, where: string): HttpJudgeSpec {
-	if (!isObj(raw)) throw new SpecError(`${where} must be a mapping`);
-	const request = parseHttpRequest(raw, where, ["answer", "question", "task", "fact"]);
+export function parseHttpJudge(raw: unknown, where: string, keys?: KeyReport): HttpJudgeSpec {
+	return KeyReport.scope(keys, (k) => httpJudgeSpec(raw, where, k));
+}
+
+function httpJudgeSpec(rawJudge: unknown, where: string, keys: KeyReport): HttpJudgeSpec {
+	if (!isObj(rawJudge)) throw new SpecError(`${where} must be a mapping`);
+	const raw = guard(rawJudge, [...HTTP_REQUEST_KEYS, "probability", "threshold"], where, keys);
+	const request = httpRequest(raw, where, ["answer", "question", "task", "fact"]);
 	const probability = str(raw, "probability", where) as string;
 	checkPath(probability, `${where}.probability`);
 	const t = threshold(raw, where);
 	return { request, probability, ...(t !== undefined ? { threshold: t } : {}) };
 }
 
-export function loadConfig(file: string): SuiteConfig {
-	const raw = parseDocument(readFileSync(file, "utf8"), file);
-	if (!isObj(raw)) throw new SpecError(`${file}: config must be a mapping`);
+/**
+ * Load a suite config. Unknown keys are an error unless `allow_unknown_keys: true` is set in the
+ * file (or `keys` already allows them, as `--allow-unknown-keys` does): then they are warnings.
+ * Pass one `KeyReport` through every loader of a command to get all unknown keys in one pass.
+ */
+export function loadConfig(file: string, keys?: KeyReport): SuiteConfig {
+	return KeyReport.scope(keys, (k) => configFrom(file, k));
+}
+
+function configFrom(file: string, keys: KeyReport): SuiteConfig {
+	const rawConfig = parseDocument(readFileSync(file, "utf8"), file);
+	if (!isObj(rawConfig)) throw new SpecError(`${file}: config must be a mapping`);
+	keys.file = file;
+	const raw = guard(rawConfig, CONFIG_KEYS, file, keys);
+	const allowUnknownKeys = optBool(raw, "allow_unknown_keys", file);
+	if (allowUnknownKeys) keys.allow = true;
 	const dir = dirname(resolve(file));
 	const abs = (p: string): string => (isAbsolute(p) ? p : resolve(dir, p));
 	const casesRaw = raw["cases"] ?? "cases";
@@ -627,18 +753,19 @@ export function loadConfig(file: string): SuiteConfig {
 	let probe: SuiteConfig["probe"];
 	if (probeRaw !== undefined) {
 		if (!isObj(probeRaw)) throw new SpecError(`${file}: probe must be a mapping`);
-		const skip = probeRaw["skip"];
+		const pr = guard(probeRaw, PROBE_KEYS, `${file}: probe`, keys);
+		const skip = pr["skip"];
 		if (skip !== undefined && (!Array.isArray(skip) || skip.some((s) => typeof s !== "string")))
 			throw new SpecError(`${file}: probe.skip must be a list of tool names`);
-		const maxBytes = num(probeRaw, "max_bytes", `${file}: probe`, false);
-		const maxTokens = num(probeRaw, "max_tokens", `${file}: probe`, false);
+		const maxBytes = num(pr, "max_bytes", `${file}: probe`, false);
+		const maxTokens = num(pr, "max_tokens", `${file}: probe`, false);
 		probe = {
 			...(skip ? { skip: skip as string[] } : {}),
 			...(maxBytes !== undefined ? { maxBytes } : {}),
 			...(maxTokens !== undefined ? { maxTokens } : {}),
 		};
 	}
-	const server = raw["server"] !== undefined ? parseServer(raw["server"], `${file}: server`, dir) : undefined;
+	const server = raw["server"] !== undefined ? serverSpec(raw["server"], `${file}: server`, dir, keys) : undefined;
 	const targets: TargetSpec[] = [];
 	if (raw["targets"] !== undefined) {
 		if (server || baseline)
@@ -646,7 +773,7 @@ export function loadConfig(file: string): SuiteConfig {
 		const list = raw["targets"];
 		if (!Array.isArray(list) || list.length === 0) throw new SpecError(`${file}: targets must be a non-empty list`);
 		list.forEach((t, i) => {
-			targets.push(parseTarget(t, `${file}: targets[${i}]`, dir));
+			targets.push(targetSpec(t, `${file}: targets[${i}]`, dir, keys));
 		});
 		const seen = new Set<string>();
 		for (const t of targets) {
@@ -662,9 +789,9 @@ export function loadConfig(file: string): SuiteConfig {
 		throw new SpecError(`${file}: gate "${gate}" is not one of the targets (${targets.map((t) => t.name).join(", ")})`);
 	const startRaw = raw["start"] ?? [];
 	if (!Array.isArray(startRaw)) throw new SpecError(`${file}: start must be a list of processes`);
-	const start = startRaw.map((s, i) => parseStart(s, `${file}: start[${i}]`, dir));
+	const start = startRaw.map((s, i) => parseStart(s, `${file}: start[${i}]`, dir, keys));
 	const httpJudge =
-		raw["http_judge"] !== undefined ? parseHttpJudge(raw["http_judge"], `${file}: http_judge`) : undefined;
+		raw["http_judge"] !== undefined ? httpJudgeSpec(raw["http_judge"], `${file}: http_judge`, keys) : undefined;
 	const redactEnv = raw["redact_env"];
 	if (redactEnv !== undefined && (!Array.isArray(redactEnv) || redactEnv.some((r) => typeof r !== "string")))
 		throw new SpecError(`${file}: redact_env must be a list of env var names`);
@@ -683,6 +810,7 @@ export function loadConfig(file: string): SuiteConfig {
 		...(maxAge !== undefined ? { maxSourceAgeDays: maxAge } : {}),
 		...(retries !== undefined ? { retries } : {}),
 		...(concurrency !== undefined ? { concurrency } : {}),
+		...(allowUnknownKeys !== undefined ? { allowUnknownKeys } : {}),
 		...(probe ? { probe } : {}),
 	};
 }
