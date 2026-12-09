@@ -58,6 +58,12 @@ export { createJudge, JUDGE_ENV, judgeFromEnv, judgePrompt, parseVerdict } from 
 export { type HttpResult, requestEnvNames, sendRequest } from "./http-request.js";
 export { JsonPathError, parseJsonPath, queryJsonPath } from "./jsonpath.js";
 export {
+	describeUnknownKey,
+	KeyReport,
+	type UnknownKey,
+	UnknownKeysError,
+} from "./keys.js";
+export {
 	classifyEmptyArgs,
 	type EmptyArgsResult,
 	type EmptyArgsVerdict,

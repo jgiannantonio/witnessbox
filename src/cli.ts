@@ -22,6 +22,7 @@ import { evaluateGate, exitCodeFor } from "./gate.js";
 import { httpJudgeFromConfig } from "./graders/http-judge.js";
 import { judgeFromEnv } from "./graders/llm-judge.js";
 import { requestEnvNames } from "./http-request.js";
+import { KeyReport } from "./keys.js";
 import { renderProbeMarkdown, runProbes } from "./probes.js";
 import { makeRedactor, secretsFromEnv } from "./redact.js";
 import { assertNoLeaks, JUDGE_KEY_ENV, preflight, runEnvNames, runSecrets, runSuite } from "./runner.js";
@@ -53,6 +54,7 @@ A target flag replaces the suite's gated target for this run:
   --timeout <ms>             per-request timeout (default 60000)
   --concurrency <n>          cases put to the targets at once (default 1; results and files stay in case order)
   --retries <n>              extra attempts after a transient HTTP failure (default 2; 0 turns retries off)
+  --allow-unknown-keys       unknown keys in witnessbox.yaml, case files and the like become warnings (default: an error)
 
 run options:
   --target <a,b>             run only these targets (repeatable)
@@ -113,10 +115,23 @@ const COMMON = {
 	"bearer-env": { type: "string" },
 	header: { type: "string", multiple: true },
 	timeout: { type: "string" },
+	"allow-unknown-keys": { type: "boolean" },
 	help: { type: "boolean", short: "h" },
 } as const;
 
 type Values = Record<string, string | boolean | string[] | undefined>;
+
+/** One report per command: every loader adds to it, and `settle` decides before any target is contacted. */
+function keyReport(v: Values): KeyReport {
+	return new KeyReport(v["allow-unknown-keys"] === true);
+}
+
+/** Throw if unknown keys are not allowed; else print each as a warning on stderr and return the lines. */
+function settleKeys(keys: KeyReport): string[] {
+	const warnings = keys.settle();
+	for (const w of warnings) process.stderr.write(`witnessbox: warning: ${w}\n`);
+	return warnings;
+}
 
 function numberFlag(v: Values, name: string): number | undefined {
 	const raw = v[name];
@@ -259,11 +274,11 @@ function mcpServerFor(v: Values, config: SuiteConfig | null): ServerSpec {
 }
 
 /** A suite config from the first positional (or the current directory), when there is one. */
-function configFrom(positionals: string[]): { config: SuiteConfig | null; rest: string[] } {
+function configFrom(positionals: string[], keys: KeyReport): { config: SuiteConfig | null; rest: string[] } {
 	const first = positionals[0];
 	const found = findConfig(first ?? ".");
 	if (found && (first !== undefined || positionals.length === 0))
-		return { config: loadConfig(found), rest: first !== undefined ? positionals.slice(1) : [] };
+		return { config: loadConfig(found, keys), rest: first !== undefined ? positionals.slice(1) : [] };
 	return { config: null, rest: positionals };
 }
 
@@ -292,14 +307,16 @@ async function cmdRun(argv: string[]): Promise<number> {
 		},
 	});
 	if (values.help) return help();
-	const { config, rest } = configFrom(positionals);
+	const keys = keyReport(values);
+	const { config, rest } = configFrom(positionals, keys);
 	const casePaths = rest.length ? rest.map((p) => resolve(p)) : (config?.cases ?? []);
 	if (casePaths.length === 0) throw new UsageError("no cases: pass case files or a suite directory");
-	const cases = loadCases(casePaths);
+	const cases = loadCases(casePaths, keys);
 	const { specs, gate } = runTargets(values, config);
-	const targets = specs.map((t) => createTarget(t));
+	const targets = specs.map((t) => createTarget(t, { keys }));
 	const knownPath = values["known-failures"] ? resolve(values["known-failures"]) : config?.knownFailures;
-	const knownFailures = knownPath ? loadKnownFailures(knownPath) : undefined;
+	const knownFailures = knownPath ? loadKnownFailures(knownPath, keys) : undefined;
+	const unknownKeys = settleKeys(keys);
 	const minPassRate = numberFlag(values, "min-pass-rate");
 	if (minPassRate !== undefined && (minPassRate < 0 || minPassRate > 1))
 		throw new UsageError("--min-pass-rate must be between 0 and 1");
@@ -326,6 +343,7 @@ async function cmdRun(argv: string[]): Promise<number> {
 		judge,
 		httpJudge,
 		redactEnv,
+		...(unknownKeys.length ? { unknownKeys } : {}),
 		...(maxAge !== undefined ? { maxSourceAgeDays: maxAge } : {}),
 		...(timeoutMs !== undefined ? { timeoutMs } : {}),
 		...(retries !== undefined ? { retries } : {}),
@@ -372,7 +390,9 @@ async function cmdProbe(argv: string[]): Promise<number> {
 		},
 	});
 	if (values.help) return help();
-	const { config } = configFrom(positionals);
+	const keys = keyReport(values);
+	const { config } = configFrom(positionals, keys);
+	settleKeys(keys);
 	const server = mcpServerFor(values, config);
 	const secrets = runSecrets(server, config?.redactEnv);
 	const redact = makeRedactor(secrets);
@@ -422,7 +442,9 @@ async function cmdCall(argv: string[]): Promise<number> {
 	if (values.help) return help();
 	const first = positionals[0];
 	const cfgPath = first !== undefined ? findConfig(first) : null;
-	const config = cfgPath ? loadConfig(cfgPath) : null;
+	const keys = keyReport(values);
+	const config = cfgPath ? loadConfig(cfgPath, keys) : null;
+	settleKeys(keys);
 	const rest = cfgPath ? positionals.slice(1) : positionals;
 	if (!values.transcript) throw new UsageError("--transcript <dir> is required");
 	const modes = [values.list, values.schema !== undefined, rest.length > 0].filter(Boolean).length;
@@ -522,10 +544,11 @@ async function cmdRecord(argv: string[]): Promise<number> {
 	});
 	if (values.help) return help();
 	if (!values.out) throw new UsageError("record needs --out <answers.yaml>");
-	const { config, rest } = configFrom(positionals);
+	const keys = keyReport(values);
+	const { config, rest } = configFrom(positionals, keys);
 	const casePaths = rest.length ? rest.map((p) => resolve(p)) : (config?.cases ?? []);
 	if (casePaths.length === 0) throw new UsageError("no cases: pass case files or a suite directory");
-	const cases = loadCases(casePaths);
+	const cases = loadCases(casePaths, keys);
 	const flag = targetFromFlags(values);
 	const wanted = listFlag(values, "target");
 	if (!flag && wanted?.length !== 1)
@@ -533,7 +556,8 @@ async function cmdRecord(argv: string[]): Promise<number> {
 	const spec = flag ?? config?.targets.find((t) => t.name === wanted?.[0]);
 	if (!spec) throw new UsageError(`unknown target "${wanted?.[0]}"`);
 	if (spec.kind === "file") throw new UsageError("a file target is already recorded");
-	const target = createTarget(spec);
+	const target = createTarget(spec, { keys });
+	settleKeys(keys);
 	const env = process.env;
 	preflight([target], env);
 	const start = config?.start ?? [];
@@ -593,6 +617,7 @@ function cmdGate(argv: string[]): number {
 		options: {
 			"known-failures": { type: "string" },
 			"min-pass-rate": { type: "string" },
+			"allow-unknown-keys": { type: "boolean" },
 			help: { type: "boolean", short: "h" },
 		},
 	});
@@ -606,7 +631,9 @@ function cmdGate(argv: string[]): number {
 		throw new SpecError(`${file}: ${err instanceof Error ? err.message : String(err)}`);
 	}
 	const minPassRate = numberFlag(values, "min-pass-rate");
-	const knownFailures = values["known-failures"] ? loadKnownFailures(values["known-failures"]) : undefined;
+	const keys = keyReport(values);
+	const knownFailures = values["known-failures"] ? loadKnownFailures(values["known-failures"], keys) : undefined;
+	settleKeys(keys);
 	const g = evaluateGate(card, {
 		...(knownFailures ? { knownFailures } : {}),
 		...(minPassRate !== undefined ? { minPassRate } : {}),
@@ -623,15 +650,17 @@ function cmdValidate(argv: string[]): number {
 	const { values, positionals } = parseArgs({
 		args: argv,
 		allowPositionals: true,
-		options: { help: { type: "boolean", short: "h" } },
+		options: { "allow-unknown-keys": { type: "boolean" }, help: { type: "boolean", short: "h" } },
 	});
 	if (values.help) return help();
-	const { config, rest } = configFrom(positionals);
+	const keys = keyReport(values);
+	const { config, rest } = configFrom(positionals, keys);
 	const paths = rest.length ? rest : (config?.cases ?? []);
 	if (paths.length === 0) throw new UsageError("validate needs case files or a suite directory");
-	const cases = loadCases(paths);
-	for (const t of config?.targets ?? []) createTarget(t);
-	if (config?.knownFailures) loadKnownFailures(config.knownFailures);
+	const cases = loadCases(paths, keys);
+	for (const t of config?.targets ?? []) createTarget(t, { keys });
+	if (config?.knownFailures) loadKnownFailures(config.knownFailures, keys);
+	settleKeys(keys);
 	const checks = cases.reduce((n, c) => n + c.checks.length, 0);
 	const targets = config?.targets.length
 		? `, ${config.targets.length} target(s): ${config.targets.map((t) => `${t.name} (${t.kind})`).join(", ")}`

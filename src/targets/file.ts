@@ -1,6 +1,7 @@
 /** File target: answers recorded earlier (a plain-model baseline, a previous release, a human). */
 import { basename } from "node:path";
 import { loadBaseline } from "../case.js";
+import type { KeyReport } from "../keys.js";
 import type { BaselineFile, CaseSpec, TargetSpec } from "../types.js";
 import type { Target, TargetCaseResult, TargetInfo } from "./adapter.js";
 
@@ -13,8 +14,9 @@ export class FileTarget implements Target {
 	constructor(
 		readonly spec: FileSpec,
 		answers?: BaselineFile,
+		keys?: KeyReport,
 	) {
-		this.answers = answers ?? loadBaseline(spec.path);
+		this.answers = answers ?? loadBaseline(spec.path, keys);
 	}
 
 	get name(): string {

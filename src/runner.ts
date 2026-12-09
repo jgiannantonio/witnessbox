@@ -75,6 +75,8 @@ export interface RunOptions {
 	retries?: number;
 	/** Extra env var names whose values must be redacted from all output. */
 	redactEnv?: string[];
+	/** Unknown suite keys that were allowed (warnings), shown in the scorecard header. */
+	unknownKeys?: string[];
 	onCase?: (row: CaseRow) => void;
 }
 
@@ -292,6 +294,7 @@ export async function runSuite(opts: RunOptions): Promise<Scorecard> {
 		...(Object.keys(calibration).length ? { calibration } : {}),
 		cases,
 		stale_checks: stale,
+		...(opts.unknownKeys?.length ? { unknown_keys: opts.unknownKeys } : {}),
 	};
 }
 

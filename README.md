@@ -582,13 +582,40 @@ a request is 200 s serially and about 50 s at 4.
 
 | Name | Where | Purpose |
 |---|---|---|
-| `targets`, `gate`, `cases`, `start`, `known_failures`, `max_source_age_days`, `retries`, `concurrency`, `probe`, `http_judge` | `witnessbox.yaml` | suite config (see above) |
+| `targets`, `gate`, `cases`, `start`, `known_failures`, `max_source_age_days`, `retries`, `concurrency`, `probe`, `http_judge`, `redact_env`, `name`, `allow_unknown_keys` | `witnessbox.yaml` | suite config (see above) |
 | `server`, `baseline` | `witnessbox.yaml` | 0.1.0 shorthand for targets `product` (mcp) and `baseline` (file) |
 | `${NAME}` | target URL, headers, command/server env, `http_judge` | read from the environment, redacted everywhere |
 | `--stdio`, `--url`, `--bearer-env`, `--header`, `--command` | CLI | a target from flags; replaces the suite's gated target |
 | `--target`, `--gate-target`, `--baseline`, `--known-failures`, `--min-pass-rate`, `--max-source-age-days`, `--timeout`, `--retries`, `--concurrency`, `--out`, `--json`, `--report-only` | CLI `run` | see `npx witnessbox --help` |
+| `--allow-unknown-keys` | CLI (`run`, `record`, `gate`, `probe`, `call`, `validate`) | unknown keys become warnings: see [Unknown keys](#unknown-keys-are-an-error) |
 | `--judge` + `WITNESSBOX_JUDGE_API_KEY`, `WITNESSBOX_JUDGE_MODEL`, `WITNESSBOX_JUDGE_BASE_URL` | CLI + env | enable `llm_judge` |
 | `--http-judge` | CLI | enable `http_judge` |
+
+### Unknown keys are an error
+
+Every key Witnessbox reads is listed for its level, and a key that is not listed is an error, not
+something to skip. A typo such as `gat: product`, `timeot_ms: 5` or `case_sensitve: true` would
+otherwise be ignored and could pass a run that never checked what you meant. The levels are
+`witnessbox.yaml` (top level, each target and its adapter block, `server`, `start`, `probe`,
+`http_judge`), case files (the case, each call, each check, its `source` and its grader options),
+recorded answer files, and known-failures files. Free-form maps (`vars`, `args`, `headers`, `env`,
+`body`) are not checked.
+
+```
+$ witnessbox validate evals/
+witnessbox: 2 unknown key(s) found. A misspelled key is ignored, ...:
+  evals/witnessbox.yaml: targets[1].command.timeot_ms: unknown key; did you mean `timeout_ms`?
+  evals/cases/fee.yaml: checks[0].grader.case_sensitve: unknown key; did you mean `case_sensitive`?
+```
+
+All unknown keys in the suite are listed in one pass, each with its file, its path and, when an
+allowed key is within two edits, a suggestion. `validate` exits 2; `run`, `record`, `gate`, `probe`
+and `call` exit 2 before contacting any target or starting any process.
+
+To continue anyway (for example while migrating an older suite), pass `--allow-unknown-keys` or set
+`allow_unknown_keys: true` in `witnessbox.yaml`. Each unknown key then prints as a warning on
+stderr and is listed in the header of `scorecard.md` and as `unknown_keys` in `scorecard.json`. There is no
+other opt-out.
 
 ## Security
 
