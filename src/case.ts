@@ -413,6 +413,8 @@ export interface SuiteConfig {
 	maxSourceAgeDays?: number;
 	/** Extra attempts after a transient HTTP failure (default 2; 0 turns retries off). */
 	retries?: number;
+	/** Cases put to the targets at once (default 1). */
+	concurrency?: number;
 	probe?: {
 		skip?: string[];
 		maxBytes?: number;
@@ -618,6 +620,9 @@ export function loadConfig(file: string): SuiteConfig {
 	const retries = num(raw, "retries", file, false);
 	if (retries !== undefined && (!Number.isInteger(retries) || retries < 0))
 		throw new SpecError(`${file}: "retries" must be a whole number, 0 or more`);
+	const concurrency = num(raw, "concurrency", file, false);
+	if (concurrency !== undefined && (!Number.isInteger(concurrency) || concurrency < 1))
+		throw new SpecError(`${file}: "concurrency" must be a whole number, 1 or more`);
 	const probeRaw = raw["probe"];
 	let probe: SuiteConfig["probe"];
 	if (probeRaw !== undefined) {
@@ -677,6 +682,7 @@ export function loadConfig(file: string): SuiteConfig {
 		...(known ? { knownFailures: abs(known) } : {}),
 		...(maxAge !== undefined ? { maxSourceAgeDays: maxAge } : {}),
 		...(retries !== undefined ? { retries } : {}),
+		...(concurrency !== undefined ? { concurrency } : {}),
 		...(probe ? { probe } : {}),
 	};
 }

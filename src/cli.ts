@@ -51,6 +51,7 @@ A target flag replaces the suite's gated target for this run:
   --header "K: V"            extra HTTP header for the MCP server (repeatable; values may use \${ENV})
   --command "<command args>" any CLI or script: {{task}} in the args, or the task on stdin
   --timeout <ms>             per-request timeout (default 60000)
+  --concurrency <n>          cases put to the targets at once (default 1; results and files stay in case order)
   --retries <n>              extra attempts after a transient HTTP failure (default 2; 0 turns retries off)
 
 run options:
@@ -129,6 +130,13 @@ function retriesFlag(v: Values): number | undefined {
 	const n = numberFlag(v, "retries");
 	if (n !== undefined && (!Number.isInteger(n) || n < 0))
 		throw new UsageError("--retries must be a whole number, 0 or more");
+	return n;
+}
+
+function concurrencyFlag(v: Values): number | undefined {
+	const n = numberFlag(v, "concurrency");
+	if (n !== undefined && (!Number.isInteger(n) || n < 1))
+		throw new UsageError("--concurrency must be a whole number, 1 or more");
 	return n;
 }
 
@@ -270,6 +278,7 @@ async function cmdRun(argv: string[]): Promise<number> {
 		options: {
 			...COMMON,
 			retries: { type: "string" },
+			concurrency: { type: "string" },
 			baseline: { type: "string" },
 			"gate-target": { type: "string" },
 			"known-failures": { type: "string" },
@@ -297,6 +306,7 @@ async function cmdRun(argv: string[]): Promise<number> {
 	const maxAge = numberFlag(values, "max-source-age-days") ?? config?.maxSourceAgeDays;
 	const timeoutMs = numberFlag(values, "timeout");
 	const retries = retriesFlag(values) ?? config?.retries;
+	const concurrency = concurrencyFlag(values) ?? config?.concurrency;
 	const judge = judgeFromEnv(values.judge === true);
 	const httpJudge = httpJudgeFromConfig(values["http-judge"] === true, config?.httpJudge, process.env, retries);
 	const outDir = resolve(values.out ?? timestampDir());
@@ -319,6 +329,7 @@ async function cmdRun(argv: string[]): Promise<number> {
 		...(maxAge !== undefined ? { maxSourceAgeDays: maxAge } : {}),
 		...(timeoutMs !== undefined ? { timeoutMs } : {}),
 		...(retries !== undefined ? { retries } : {}),
+		...(concurrency !== undefined ? { concurrency } : {}),
 		onCase: (c) => {
 			if (values.json) return;
 			const others = Object.entries(c.targets)
