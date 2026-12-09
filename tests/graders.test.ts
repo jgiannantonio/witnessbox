@@ -54,6 +54,18 @@ describe("text graders", () => {
 		).toBe("fail");
 	});
 
+	it("not_contains fails on an empty answer instead of passing vacuously", async () => {
+		const g = check({ type: "not_contains", value: "$0.50" });
+		for (const text of ["", "  \n"]) {
+			for (const subject of [baseline(text), product({ h: outcome(text) })]) {
+				const r = await gradeCheck(g, subject, ctx);
+				expect(r.status).toBe("fail");
+				expect(r.detail).toContain("empty");
+			}
+		}
+		expect((await gradeCheck(g, baseline("The fee is $1.00."), ctx)).status).toBe("pass");
+	});
+
 	it("not_contains fails with a snippet of the offending text", async () => {
 		const r = await gradeCheck(check({ type: "not_contains", value: "17:00" }), product({ h: hours }), ctx);
 		expect(r.status).toBe("fail");

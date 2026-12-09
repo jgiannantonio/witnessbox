@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Behaviour change: a `not_contains` check now fails on an empty answer (an empty or whitespace-only
+  body, stdout or extracted value) instead of passing because nothing contains the forbidden text.
+  A product that returned nothing used to pass every must-not-say check, and could pass the gate
+  under `--min-pass-rate` or a known-failures list. `witnessbox record` also refuses to save an
+  empty answer: the case is reported as not recorded ("empty answer") and the command exits 1.
 - `command` targets no longer garble a multi-byte character (such as `€` or `—`) that arrives
   split across two stdout chunks, which could fail a `contains` check on a correct answer. Output
   kept from `start:` processes is decoded the same way.

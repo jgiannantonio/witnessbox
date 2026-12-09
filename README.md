@@ -267,7 +267,7 @@ Guidelines:
 - **Watch for staleness.** A check whose source is older than `max_source_age_days` is flagged in
   the scorecard. Re-read the source, then update the fact and the date.
 - **Add must-not-say checks for known wrong answers**, such as an old price, a discontinued product
-  or a competitor's policy. A `not_contains` check never passes on a failed request.
+  or a competitor's policy. A `not_contains` check never passes on a failed request or on an empty answer.
 - **Turn every hand-corrected answer into a case.**
 
 The loader rejects broken cases at load time, so they can never pass silently. Each check needs a
@@ -293,6 +293,8 @@ All graders are deterministic except the two judges, which are off by default.
 - Every grader accepts an optional `call` that names one MCP call to read.
 - "n/a" checks are left out of that target's denominator.
 - If a request fails, the checks that read it fail.
+- An empty answer fails `not_contains`: a product that returned nothing has not shown it avoids the text.
+  `witnessbox record` does not save an empty answer.
 - The JSONPath support is a deliberate subset: `$`, `.name`, `['name']`, `[n]`, `[*]`, and filters
   such as `[?(@.day == 'Sat')]`. Anything outside the subset is rejected at load.
 
