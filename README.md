@@ -91,6 +91,10 @@ Each run writes a directory (default `.witnessbox/runs/<timestamp>/`, or `--out 
 `scorecard.md`, `scorecard.json`, `transcript.jsonl` (one row per request) and `responses/`
 (every full response, redacted).
 
+Add `--html` to also write `scorecard.html`: one self-contained page (no scripts, no external files)
+with the same grid, each check's source and age, why a check failed, and links to the saved
+responses behind every verdict. Open it from the run directory so the links resolve.
+
 There are two more offline examples:
 
 ```sh
@@ -591,7 +595,7 @@ a request is 200 s serially and about 50 s at 4.
 | `server`, `baseline` | `witnessbox.yaml` | 0.1.0 shorthand for targets `product` (mcp) and `baseline` (file) |
 | `${NAME}` | target URL, headers, command/server env, `http_judge` | read from the environment, redacted everywhere |
 | `--stdio`, `--url`, `--bearer-env`, `--header`, `--command` | CLI | a target from flags; replaces the suite's gated target |
-| `--target`, `--gate-target`, `--baseline`, `--known-failures`, `--min-pass-rate`, `--max-source-age-days`, `--timeout`, `--retries`, `--concurrency`, `--out`, `--json`, `--report-only` | CLI `run` | see `npx witnessbox --help` |
+| `--target`, `--gate-target`, `--baseline`, `--known-failures`, `--min-pass-rate`, `--max-source-age-days`, `--timeout`, `--retries`, `--concurrency`, `--out`, `--json`, `--html`, `--report-only` | CLI `run` | see `npx witnessbox --help` |
 | `--allow-unknown-keys` | CLI (`run`, `record`, `gate`, `probe`, `call`, `validate`) | unknown keys become warnings: see [Unknown keys](#unknown-keys-are-an-error) |
 | `--judge` + `WITNESSBOX_JUDGE_API_KEY`, `WITNESSBOX_JUDGE_MODEL`, `WITNESSBOX_JUDGE_BASE_URL` | CLI + env | enable `llm_judge` |
 | `--http-judge` | CLI | enable `http_judge` |

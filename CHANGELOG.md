@@ -22,6 +22,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `witnessbox run --html` also writes `scorecard.html`: one self-contained page (no scripts, no
+  external assets) with the target-by-target grid, each check's source and source age (stale ones
+  marked), why a check failed, and links to the saved responses (request arguments and full response)
+  behind every verdict. Every value is HTML-escaped, only `http(s)` sources become links, and the page
+  goes through the redactor like the other run files. The library exports `renderHtml(card)`.
 - `showcase/`: a real run of the Context7 MCP server against `claude-sonnet-5-5` (no tools) on 12
   sourced cases about recent library changes, with the suite, scorecard, transcript and redacted
   responses committed. Recorded run directories (`showcase/*/run-*`) are excluded from Biome so

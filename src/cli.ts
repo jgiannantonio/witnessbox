@@ -21,6 +21,7 @@ import { BlockedError, describeServer, McpSession } from "./client.js";
 import { evaluateGate, exitCodeFor } from "./gate.js";
 import { httpJudgeFromConfig } from "./graders/http-judge.js";
 import { judgeFromEnv } from "./graders/llm-judge.js";
+import { renderHtml } from "./html.js";
 import { requestEnvNames } from "./http-request.js";
 import { KeyReport } from "./keys.js";
 import { renderProbeMarkdown, runProbes } from "./probes.js";
@@ -68,6 +69,7 @@ run options:
   --http-judge               enable http_judge checks (needs http_judge in witnessbox.yaml)
   --report-only              always exit 0 unless the harness itself fails
   --json                     print scorecard JSON instead of markdown
+  --html                     also write scorecard.html: the grid, sources and links to saved responses
 
 probe options:
   --target <name>            which MCP target of the suite to probe
@@ -315,6 +317,7 @@ async function cmdRun(argv: string[]): Promise<number> {
 			"http-judge": { type: "boolean" },
 			"report-only": { type: "boolean" },
 			json: { type: "boolean" },
+			html: { type: "boolean" },
 		},
 	});
 	if (values.help) return help();
@@ -373,12 +376,14 @@ async function cmdRun(argv: string[]): Promise<number> {
 	const secrets = secretsFromEnv(runEnvNames(targets, start, [...redactEnv, JUDGE_KEY_ENV]));
 	const redact = makeRedactor(secrets);
 	const files = writeScorecard(card, outDir, redact);
+	const html = join(outDir, "scorecard.html");
+	if (values.html) writeFileSync(html, redact(renderHtml(card)));
 	assertNoLeaks(outDir, secrets);
 	if (values.json) process.stdout.write(`${redact(JSON.stringify(card, null, 2))}\n`);
 	else {
 		process.stdout.write(redact(renderMarkdown(card)));
 		process.stdout.write(
-			`\nScorecard: ${files.md}\nJSON: ${files.json}\nTranscript: ${join(outDir, "transcript.jsonl")}\n`,
+			`\nScorecard: ${files.md}\nJSON: ${files.json}\n${values.html ? `HTML: ${html}\n` : ""}Transcript: ${join(outDir, "transcript.jsonl")}\n`,
 		);
 	}
 	return values["report-only"] ? 0 : exitCodeFor(card.gate.verdict);

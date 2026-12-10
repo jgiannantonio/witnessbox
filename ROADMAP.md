@@ -17,13 +17,16 @@ users ask for something; open an issue.
 - A committed showcase run: a documentation MCP server against a plain frontier model, in
   [`showcase/`](showcase/README.md).
 
+## Shipped on main, not yet released
+
+- **HTML scorecard** (`--html`): one self-contained file with the target-by-target grid, each
+  check's source and age, and links to the saved request and response behind every verdict.
+
 ## Next
 
-1. **HTML scorecard** (`--html`): one self-contained file with the target-by-target grid, each
-   check's source and age, and links to the saved request and response behind every verdict.
-2. **`witnessbox init`**: a few questions (target type, how to reach it, an optional baseline), then
+1. **`witnessbox init`**: a few questions (target type, how to reach it, an optional baseline), then
    a working `witnessbox.yaml` and one example case.
-3. **GitHub Action**: run a suite on every pull request, post the scorecard as a comment, and gate on
+2. **GitHub Action**: run a suite on every pull request, post the scorecard as a comment, and gate on
    new failures.
 
 ## Later, if people ask
