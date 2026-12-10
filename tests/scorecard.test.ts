@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { evaluateGate, exitCodeFor } from "../src/gate.js";
+import { renderHtml } from "../src/html.js";
 import { renderMarkdown, type Scorecard, subjectStatus, tally } from "../src/scorecard.js";
 import type { GradeResult } from "../src/types.js";
 
@@ -104,6 +105,50 @@ describe("scorecard", () => {
 		const md = renderMarkdown(card());
 		expect(md).toContain("| | product |\n|---|---|");
 		expect(md).not.toContain("baseline");
+	});
+});
+
+describe("html scorecard", () => {
+	it("renders the grid, each source with its age, and why a check failed", () => {
+		const html = renderHtml(card({ withBaseline: true, failing: true }));
+		expect(html).toMatch(/^<!doctype html>/);
+		expect(html).not.toMatch(/<script|<link|src=/);
+		expect(html).toContain("<tr><th></th><th>product</th><th>baseline</th></tr>");
+		expect(html).toContain("<tr><td>Checks passed</td><td>1/2</td><td>0/1</td></tr>");
+		expect(html).toContain('<a href="https://example.org/a">example.org</a> (as of 2026-12-01)');
+		expect(html).toContain('<td>400 d <span class="stale">stale</span></td>');
+		expect(html).toContain('<span class="detail">$.x = 1, want 2</span>');
+		expect(html).toContain("<h2>Stale sources</h2>");
+	});
+
+	it("escapes every value from a case file and links only to http(s) sources and saved responses", () => {
+		const c = card();
+		const one = c.cases[0] as Scorecard["cases"][number];
+		one.title = '<img src=x onerror="alert(1)">';
+		(one.checks[0] as Scorecard["cases"][number]["checks"][number]).source = {
+			url: "javascript:alert(1)",
+			as_of: "2026-12-01",
+		};
+		one.targets["product"] = {
+			status: "PASS",
+			calls: [
+				{
+					id: "ask",
+					tool: "t",
+					ok: true,
+					is_error: false,
+					elapsed_ms: 1,
+					response_file: "responses/0001-product one.json",
+				},
+				{ id: "up", tool: "t", ok: true, is_error: false, elapsed_ms: 1, response_file: "../secret.json" },
+			],
+		};
+		const html = renderHtml(c);
+		expect(html).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;");
+		expect(html).not.toContain("<img");
+		expect(html).not.toContain('href="javascript');
+		expect(html).toContain('<a href="responses/0001-product%20one.json">ask</a>');
+		expect(html).not.toContain("secret.json");
 	});
 });
 

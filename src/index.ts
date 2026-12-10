@@ -55,6 +55,7 @@ export {
 	type Subject,
 } from "./graders/index.js";
 export { createJudge, JUDGE_ENV, judgeFromEnv, judgePrompt, parseVerdict } from "./graders/llm-judge.js";
+export { renderHtml } from "./html.js";
 export { type HttpResult, requestEnvNames, sendRequest } from "./http-request.js";
 export { JsonPathError, parseJsonPath, queryJsonPath } from "./jsonpath.js";
 export {

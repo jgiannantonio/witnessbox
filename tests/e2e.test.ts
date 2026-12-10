@@ -288,6 +288,21 @@ describe("CLI", () => {
 		expect(gate.out).toMatch(/^GATE PASS/);
 	});
 
+	it("run --html writes scorecard.html whose response links resolve in the run directory", async () => {
+		const out = tmp("html");
+		const r = await capture(() => main(["run", EXAMPLE, "--out", out, "--html"]));
+		expect(r.code).toBe(1);
+		expect(r.out).toContain(`HTML: ${join(out, "scorecard.html")}`);
+		const html = readFileSync(join(out, "scorecard.html"), "utf8");
+		expect(html).toContain("<strong>Gate: FAIL</strong>");
+		const links = [...html.matchAll(/href="(responses\/[^"]+)"/g)].map((m) => decodeURIComponent(m[1] as string));
+		expect(links.length).toBeGreaterThan(0);
+		for (const l of links) expect(existsSync(join(out, l))).toBe(true);
+		const plain = tmp("nohtml");
+		await capture(() => main(["run", EXAMPLE, "--out", plain]));
+		expect(existsSync(join(plain, "scorecard.html"))).toBe(false);
+	});
+
 	it("rejects a blank, non-decimal or out-of-range --min-pass-rate instead of gating at 0", async () => {
 		const out = tmp("rate");
 		expect((await capture(() => main(["run", EXAMPLE, "--out", out]))).code).toBe(1);
