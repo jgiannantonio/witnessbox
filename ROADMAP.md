@@ -13,17 +13,17 @@ users ask for something; open an issue.
 - Output: a markdown scorecard, `scorecard.json`, a JSONL transcript and every saved, redacted
   response.
 - A CI gate fails only on new failures, or on a minimum pass rate.
+- On npm: `npx witnessbox`.
+- A committed showcase run: a documentation MCP server against a plain frontier model, in
+  [`showcase/`](showcase/README.md).
 
 ## Next
 
-1. **Publish to npm**, so `npx witnessbox` works without a clone.
-2. **HTML scorecard** (`--html`): one self-contained file with the target-by-target grid, each
+1. **HTML scorecard** (`--html`): one self-contained file with the target-by-target grid, each
    check's source and age, and links to the saved request and response behind every verdict.
-3. **Showcase run**: a public MCP server and a plain frontier model on the same sourced cases, with
-   the suite, the raw responses and the scorecard committed under `showcase/`.
-4. **`witnessbox init`**: a few questions (target type, how to reach it, an optional baseline), then
+2. **`witnessbox init`**: a few questions (target type, how to reach it, an optional baseline), then
    a working `witnessbox.yaml` and one example case.
-5. **GitHub Action**: run a suite on every pull request, post the scorecard as a comment, and gate on
+3. **GitHub Action**: run a suite on every pull request, post the scorecard as a comment, and gate on
    new failures.
 
 ## Later, if people ask
