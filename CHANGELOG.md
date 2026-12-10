@@ -22,6 +22,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `ROADMAP.md`: what comes next (npm release, HTML scorecard, a showcase run, `witnessbox init`, a
+  GitHub Action) and what is out of scope. Linked from the README.
+- `prepublishOnly` runs typecheck, lint, tests and build before `npm publish`.
 - `--concurrency <n>` on `run` (and `concurrency:` in `witnessbox.yaml`) puts up to n cases to the
   targets at once. The default is 1, so nothing changes unless asked. Recording and grading stay in
   case order: the scorecard, transcript and `responses/` numbering are the same as a serial run.

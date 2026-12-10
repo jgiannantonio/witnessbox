@@ -654,6 +654,10 @@ Everything the CLI does is exported:
 - `gradeCheck`, `calibrate`
 - `runProbes`, `McpSession`
 
+## Roadmap
+
+What comes next, and what is out of scope: [ROADMAP.md](ROADMAP.md).
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). `npm test` runs offline. New adapters implement the

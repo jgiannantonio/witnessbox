@@ -54,7 +54,8 @@
 		"lint:fix": "biome check --write .",
 		"example": "node dist/cli.js run examples/library-hours --report-only",
 		"example:http-faq": "node dist/cli.js run examples/http-faq --report-only",
-		"prepare": "npm run build"
+		"prepare": "npm run build",
+		"prepublishOnly": "npm run typecheck && npm run lint && npm test && npm run build"
 	},
 	"dependencies": {
 		"@modelcontextprotocol/sdk": "^1.32.2",
