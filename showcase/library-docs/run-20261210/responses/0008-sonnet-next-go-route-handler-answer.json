@@ -1,0 +1,49 @@
+{
+  "tool": "POST https://api.anthropic.com/v1/chat/completions",
+  "args": {
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "max_tokens": 1500,
+      "messages": [
+        {
+          "role": "user",
+          "content": "Can I write a Next.js App Router route handler in Go now? If so, what do I name the file and which next.config option do I have to turn on?"
+        }
+      ]
+    }
+  },
+  "ok": true,
+  "isError": false,
+  "protocolError": null,
+  "elapsedMs": 6698,
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"id\":\"msg_011ChsJm6CFAwV8CD3BN28Co\",\"choices\":[{\"finish_reason\":\"stop\",\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"As far as I know, no. Next.js has no Go support for App Router route handlers, and there's no `next.config` option that enables it.\\n\\n**What Next.js supports**\\n- Route handlers must be named `route.js`, `route.ts`, `route.jsx`, or `route.tsx`, inside the `app/` directory (e.g. `app/api/hello/route.ts`).\\n- They run on the Node.js or Edge runtime, which means JavaScript/TypeScript.\\n\\nMy knowledge has a cutoff, so check the current Next.js docs if you've seen something recent suggesting otherwise. I'm not aware of any such feature.\\n\\n**Ways to use Go alongside Next.js**\\n1. **Separate Go service.** Run your Go API independently, then call it from Next.js server components, server actions, or a thin `route.ts` that proxies to it. You can also use `rewrites()` in `next.config.js` to proxy paths like `/api/go/*` to it.\\n2. **Vercel Go Functions.** If you deploy on Vercel, you can put Go files in a top-level `/api` directory (e.g. `api/hello.go`) and they deploy as serverless functions next to your Next.js app. This is a Vercel platform feature, not a Next.js route handler. It doesn't use the App Router and needs no `next.config` flag.\\n3. **Go compiled to WebAssembly.** You could compile Go to WASM and call it from a route handler. This is clunky, with large binaries and limited runtime support, and it's usually not worth it.\\n\\nIf you tell me where you're deploying (Vercel, Docker, self-hosted), I can suggest the cleanest setup.\"}}],\"created\":1796872023,\"model\":\"claude-sonnet-5-5\",\"object\":\"chat.completion\",\"usage\":{\"completion_tokens\":784,\"prompt_tokens\":51,\"total_tokens\":835}}"
+    }
+  ],
+  "structuredContent": {
+    "id": "msg_011ChsJm6CFAwV8CD3BN28Co",
+    "choices": [
+      {
+        "finish_reason": "stop",
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "As far as I know, no. Next.js has no Go support for App Router route handlers, and there's no `next.config` option that enables it.\n\n**What Next.js supports**\n- Route handlers must be named `route.js`, `route.ts`, `route.jsx`, or `route.tsx`, inside the `app/` directory (e.g. `app/api/hello/route.ts`).\n- They run on the Node.js or Edge runtime, which means JavaScript/TypeScript.\n\nMy knowledge has a cutoff, so check the current Next.js docs if you've seen something recent suggesting otherwise. I'm not aware of any such feature.\n\n**Ways to use Go alongside Next.js**\n1. **Separate Go service.** Run your Go API independently, then call it from Next.js server components, server actions, or a thin `route.ts` that proxies to it. You can also use `rewrites()` in `next.config.js` to proxy paths like `/api/go/*` to it.\n2. **Vercel Go Functions.** If you deploy on Vercel, you can put Go files in a top-level `/api` directory (e.g. `api/hello.go`) and they deploy as serverless functions next to your Next.js app. This is a Vercel platform feature, not a Next.js route handler. It doesn't use the App Router and needs no `next.config` flag.\n3. **Go compiled to WebAssembly.** You could compile Go to WASM and call it from a route handler. This is clunky, with large binaries and limited runtime support, and it's usually not worth it.\n\nIf you tell me where you're deploying (Vercel, Docker, self-hosted), I can suggest the cleanest setup."
+        }
+      }
+    ],
+    "created": 1796872023,
+    "model": "claude-sonnet-5-5",
+    "object": "chat.completion",
+    "usage": {
+      "completion_tokens": 784,
+      "prompt_tokens": 51,
+      "total_tokens": 835
+    }
+  },
+  "meta": {
+    "http_status": 200
+  }
+}

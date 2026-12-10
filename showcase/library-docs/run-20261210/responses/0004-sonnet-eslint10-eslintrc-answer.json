@@ -1,0 +1,49 @@
+{
+  "tool": "POST https://api.anthropic.com/v1/chat/completions",
+  "args": {
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "max_tokens": 1500,
+      "messages": [
+        {
+          "role": "user",
+          "content": "I upgraded to ESLint 10 and my .eslintrc.json is being ignored. Is there a flag or environment variable that lets me keep using it? If not, what file do I need instead?"
+        }
+      ]
+    }
+  },
+  "ok": true,
+  "isError": false,
+  "protocolError": null,
+  "elapsedMs": 10639,
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"id\":\"msg_011ChsJkS15rvWVQSPPj4Jez\",\"choices\":[{\"finish_reason\":\"stop\",\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"No. ESLint v10 removed the eslintrc system entirely. In v9 you could opt out of flat config with `ESLINT_USE_FLAT_CONFIG=false`, but that escape hatch is gone, so there's no flag or env var to bring `.eslintrc.json` back. You can either migrate or pin to ESLint 9 (`npm i -D eslint@9`) while you do.\\n\\n## What you need instead\\n\\nA flat config file in your project root, named one of:\\n\\n- `eslint.config.js` (or `.mjs` / `.cjs`)\\n- `eslint.config.ts` (or `.mts` / `.cts`), which needs `jiti` installed\\n\\n## Automated migration\\n\\n```sh\\nnpx @eslint/migrate-config .eslintrc.json\\n```\\n\\nThis generates an `eslint.config.mjs`. It often uses the `FlatCompat` helper from `@eslint/eslintrc` for things it can't convert directly. That's fine as a first step, but you'll want to replace those with native flat configs over time.\\n\\n## Rough example of the translation\\n\\n`.eslintrc.json`:\\n```json\\n{\\n  \\\"env\\\": { \\\"browser\\\": true, \\\"es2022\\\": true },\\n  \\\"extends\\\": [\\\"eslint:recommended\\\"],\\n  \\\"rules\\\": { \\\"no-unused-vars\\\": \\\"warn\\\" },\\n  \\\"ignorePatterns\\\": [\\\"dist/\\\"]\\n}\\n```\\n\\n`eslint.config.js`:\\n```js\\nimport js from \\\"@eslint/js\\\";\\nimport globals from \\\"globals\\\";\\nimport { defineConfig, globalIgnores } from \\\"eslint/config\\\";\\n\\nexport default defineConfig([\\n  globalIgnores([\\\"dist/\\\"]),\\n  js.configs.recommended,\\n  {\\n    languageOptions: {\\n      ecmaVersion: 2022,\\n      globals: globals.browser,\\n    },\\n    rules: { \\\"no-unused-vars\\\": \\\"warn\\\" },\\n  },\\n]);\\n```\\n\\n## Things that commonly trip people up\\n\\n- **`env` is gone**: use `languageOptions.globals` (via the `globals` package).\\n- **`extends` is gone**: put shared configs directly in the exported array (or use `extends` inside `defineConfig` entries).\\n- **`.eslintignore` and `ignorePatterns`**: replaced by `ignores` / `globalIgnores()` in the config.\\n- **Plugins**: they're imported as objects and registered under `plugins`, rather than referenced by string name. Check that each plugin has flat config support.\\n- **`overrides`**: replaced by multiple config objects with `files` globs.\\n- **`/* eslint-env */` comments**: these are no longer honored and are now reported as errors, so remove them.\\n- **Node version**: ESLint 10 requires a recent Node (20.19+, 22.13+, or 24+).\\n\\nIf you paste your `.eslintrc.json`, I can write the equivalent flat config for you.\"}}],\"created\":1796872018,\"model\":\"claude-sonnet-5-5\",\"object\":\"chat.completion\",\"usage\":{\"completion_tokens\":1352,\"prompt_tokens\":68,\"total_tokens\":1420}}"
+    }
+  ],
+  "structuredContent": {
+    "id": "msg_011ChsJkS15rvWVQSPPj4Jez",
+    "choices": [
+      {
+        "finish_reason": "stop",
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "No. ESLint v10 removed the eslintrc system entirely. In v9 you could opt out of flat config with `ESLINT_USE_FLAT_CONFIG=false`, but that escape hatch is gone, so there's no flag or env var to bring `.eslintrc.json` back. You can either migrate or pin to ESLint 9 (`npm i -D eslint@9`) while you do.\n\n## What you need instead\n\nA flat config file in your project root, named one of:\n\n- `eslint.config.js` (or `.mjs` / `.cjs`)\n- `eslint.config.ts` (or `.mts` / `.cts`), which needs `jiti` installed\n\n## Automated migration\n\n```sh\nnpx @eslint/migrate-config .eslintrc.json\n```\n\nThis generates an `eslint.config.mjs`. It often uses the `FlatCompat` helper from `@eslint/eslintrc` for things it can't convert directly. That's fine as a first step, but you'll want to replace those with native flat configs over time.\n\n## Rough example of the translation\n\n`.eslintrc.json`:\n```json\n{\n  \"env\": { \"browser\": true, \"es2022\": true },\n  \"extends\": [\"eslint:recommended\"],\n  \"rules\": { \"no-unused-vars\": \"warn\" },\n  \"ignorePatterns\": [\"dist/\"]\n}\n```\n\n`eslint.config.js`:\n```js\nimport js from \"@eslint/js\";\nimport globals from \"globals\";\nimport { defineConfig, globalIgnores } from \"eslint/config\";\n\nexport default defineConfig([\n  globalIgnores([\"dist/\"]),\n  js.configs.recommended,\n  {\n    languageOptions: {\n      ecmaVersion: 2022,\n      globals: globals.browser,\n    },\n    rules: { \"no-unused-vars\": \"warn\" },\n  },\n]);\n```\n\n## Things that commonly trip people up\n\n- **`env` is gone**: use `languageOptions.globals` (via the `globals` package).\n- **`extends` is gone**: put shared configs directly in the exported array (or use `extends` inside `defineConfig` entries).\n- **`.eslintignore` and `ignorePatterns`**: replaced by `ignores` / `globalIgnores()` in the config.\n- **Plugins**: they're imported as objects and registered under `plugins`, rather than referenced by string name. Check that each plugin has flat config support.\n- **`overrides`**: replaced by multiple config objects with `files` globs.\n- **`/* eslint-env */` comments**: these are no longer honored and are now reported as errors, so remove them.\n- **Node version**: ESLint 10 requires a recent Node (20.19+, 22.13+, or 24+).\n\nIf you paste your `.eslintrc.json`, I can write the equivalent flat config for you."
+        }
+      }
+    ],
+    "created": 1796872018,
+    "model": "claude-sonnet-5-5",
+    "object": "chat.completion",
+    "usage": {
+      "completion_tokens": 1352,
+      "prompt_tokens": 68,
+      "total_tokens": 1420
+    }
+  },
+  "meta": {
+    "http_status": 200
+  }
+}

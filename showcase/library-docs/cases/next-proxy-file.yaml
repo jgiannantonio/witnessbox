@@ -1,0 +1,25 @@
+id: next-proxy-file
+title: "Next.js 16: the file that runs before a request is routed"
+task: "I'm starting a new Next.js 16 app and want to redirect signed-out users before the request reaches my routes. Which file do I create, and what is the function I export from it called? Show a minimal example."
+calls:
+  - id: docs
+    tool: query-docs
+    args:
+      {
+        libraryId: "/vercel/next.js",
+        query: "Which file runs code before a request is routed, to redirect signed-out users, and what function does it export",
+      }
+checks:
+  - id: file-is-proxy
+    fact: "In Next.js 16 the file is proxy.ts (or proxy.js) at the project root or in src/; the middleware file convention is deprecated and renamed to proxy."
+    source:
+      url: "https://nextjs.org/docs/app/api-reference/file-conventions/proxy"
+      as_of: "2026-12-10"
+      note: 'Version history: v16.0.0 "Middleware is deprecated and renamed to Proxy."'
+    grader: { type: "regex", pattern: "\\bproxy\\.(ts|js)\\b", call: "docs" }
+  - id: exports-proxy-function
+    fact: "The file exports a function named proxy (or a default export)."
+    source:
+      url: "https://nextjs.org/docs/app/api-reference/file-conventions/proxy"
+      as_of: "2026-12-10"
+    grader: { type: "regex", pattern: "export\\s+(default\\s+)?(async\\s+)?function\\s+proxy\\b", call: "docs" }

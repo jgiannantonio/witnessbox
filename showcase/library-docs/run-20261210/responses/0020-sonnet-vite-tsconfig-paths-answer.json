@@ -1,0 +1,49 @@
+{
+  "tool": "POST https://api.anthropic.com/v1/chat/completions",
+  "args": {
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "max_tokens": 1500,
+      "messages": [
+        {
+          "role": "user",
+          "content": "In Vite 8, can I make imports resolve the `paths` aliases from my tsconfig.json without installing the vite-tsconfig-paths plugin? What is the config option?"
+        }
+      ]
+    }
+  },
+  "ok": true,
+  "isError": false,
+  "protocolError": null,
+  "elapsedMs": 6494,
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"id\":\"msg_011ChsJnJibBpLeaK9uSVawL\",\"choices\":[{\"finish_reason\":\"stop\",\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"Yes. Vite 8 has built-in support through the `resolve.tsconfigPaths` option. It's off by default, because it has a small performance cost.\\n\\n```ts\\n// vite.config.ts\\nimport { defineConfig } from 'vite'\\n\\nexport default defineConfig({\\n  resolve: {\\n    tsconfigPaths: true,\\n  },\\n})\\n```\\n\\nWith a tsconfig like this:\\n\\n```json\\n{\\n  \\\"compilerOptions\\\": {\\n    \\\"baseUrl\\\": \\\".\\\",\\n    \\\"paths\\\": {\\n      \\\"@/*\\\": [\\\"src/*\\\"]\\n    }\\n  }\\n}\\n```\\n\\n`import { foo } from '@/utils/foo'` will then resolve without `vite-tsconfig-paths`.\\n\\nSome details:\\n- Resolution is handled by Rolldown's resolver (Oxc resolver), which reads the `paths` from the relevant tsconfig.json.\\n- Vite only uses it for resolving imports. Type checking is still done by `tsc` or your editor, so keep your tsconfig correct for those.\\n- If you use project references or several tsconfig files, check that the config files covering your source files contain the `paths` you expect. Some setups with a root tsconfig that only has `references` may need the `paths` in the referenced configs, such as `tsconfig.app.json`.\\n\\nI'm confident about the option name, but check the Vite 8 docs under `resolve.tsconfigPaths` for edge cases like monorepos.\"}}],\"created\":1796872040,\"model\":\"claude-sonnet-5-5\",\"object\":\"chat.completion\",\"usage\":{\"completion_tokens\":718,\"prompt_tokens\":65,\"total_tokens\":783}}"
+    }
+  ],
+  "structuredContent": {
+    "id": "msg_011ChsJnJibBpLeaK9uSVawL",
+    "choices": [
+      {
+        "finish_reason": "stop",
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "Yes. Vite 8 has built-in support through the `resolve.tsconfigPaths` option. It's off by default, because it has a small performance cost.\n\n```ts\n// vite.config.ts\nimport { defineConfig } from 'vite'\n\nexport default defineConfig({\n  resolve: {\n    tsconfigPaths: true,\n  },\n})\n```\n\nWith a tsconfig like this:\n\n```json\n{\n  \"compilerOptions\": {\n    \"baseUrl\": \".\",\n    \"paths\": {\n      \"@/*\": [\"src/*\"]\n    }\n  }\n}\n```\n\n`import { foo } from '@/utils/foo'` will then resolve without `vite-tsconfig-paths`.\n\nSome details:\n- Resolution is handled by Rolldown's resolver (Oxc resolver), which reads the `paths` from the relevant tsconfig.json.\n- Vite only uses it for resolving imports. Type checking is still done by `tsc` or your editor, so keep your tsconfig correct for those.\n- If you use project references or several tsconfig files, check that the config files covering your source files contain the `paths` you expect. Some setups with a root tsconfig that only has `references` may need the `paths` in the referenced configs, such as `tsconfig.app.json`.\n\nI'm confident about the option name, but check the Vite 8 docs under `resolve.tsconfigPaths` for edge cases like monorepos."
+        }
+      }
+    ],
+    "created": 1796872040,
+    "model": "claude-sonnet-5-5",
+    "object": "chat.completion",
+    "usage": {
+      "completion_tokens": 718,
+      "prompt_tokens": 65,
+      "total_tokens": 783
+    }
+  },
+  "meta": {
+    "http_status": 200
+  }
+}

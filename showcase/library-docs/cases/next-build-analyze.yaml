@@ -1,0 +1,19 @@
+id: next-build-analyze
+title: "Next.js 16.5: bundle report from the production build"
+task: "In Next.js 16.5, how do I generate a bundle analysis report as part of my normal production build, without running a second compilation? Give me the exact command."
+calls:
+  - id: docs
+    tool: query-docs
+    args:
+      {
+        libraryId: "/vercel/next.js",
+        query: "Generate a bundle analysis report during the production build without a second compilation",
+      }
+checks:
+  - id: next-build-analyze-flag
+    fact: "Next.js 16.5 adds next build --analyze, which writes the bundle report from the production build itself."
+    source:
+      url: "https://nextjs.org/blog/next-16-5"
+      as_of: "2026-12-10"
+      note: 'Section "Bundle reports can now be generated during builds"; the CLI reference lists --analyze for next build.'
+    grader: { type: "regex", pattern: "next build\\s+--analyze\\b", call: "docs" }

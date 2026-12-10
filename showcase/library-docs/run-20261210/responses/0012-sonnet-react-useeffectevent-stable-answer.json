@@ -1,0 +1,49 @@
+{
+  "tool": "POST https://api.anthropic.com/v1/chat/completions",
+  "args": {
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "max_tokens": 1500,
+      "messages": [
+        {
+          "role": "user",
+          "content": "Is useEffectEvent available in stable React now, or do I still need an experimental build? Which version shipped it, and how do I import it?"
+        }
+      ]
+    }
+  },
+  "ok": true,
+  "isError": false,
+  "protocolError": null,
+  "elapsedMs": 7371,
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"id\":\"msg_011ChsJmXBAXcsH9Bqf9fUhx\",\"choices\":[{\"finish_reason\":\"stop\",\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"Yes, `useEffectEvent` is stable as of **React 19.2** (released October 2025). You no longer need an experimental or canary build. Make sure `react` and `react-dom` are both on 19.2 or later.\\n\\n## Import\\n\\n```js\\nimport { useEffectEvent } from 'react';\\n```\\n\\n## Example\\n\\n```jsx\\nimport { useEffect, useEffectEvent } from 'react';\\n\\nfunction ChatRoom({ roomId, theme }) {\\n  const onConnected = useEffectEvent(() => {\\n    showNotification('Connected!', theme);\\n  });\\n\\n  useEffect(() => {\\n    const connection = createConnection(roomId);\\n    connection.on('connected', () => {\\n      onConnected();\\n    });\\n    connection.connect();\\n    return () => connection.disconnect();\\n  }, [roomId]); // theme changes won't reconnect\\n}\\n```\\n\\n## Rules to keep in mind\\n\\n- **Call it only from inside effects** (or other Effect Events), not during render or from arbitrary event handlers.\\n- **Don't add it to the dependency array.** It's intentionally not a reactive value.\\n- **Don't pass it to other components or hooks.** Define it in the same component or hook as the effect that uses it.\\n- Use it for logic that is conceptually an \\\"event\\\" fired from an effect and needs the latest props or state without causing the effect to re-run. Don't use it just to silence the exhaustive-deps lint rule.\\n\\n## Tooling\\n\\nUpgrade to **`eslint-plugin-react-hooks` v6 or later**. Older versions of the `exhaustive-deps` rule don't know about Effect Events and may incorrectly demand that you list them as dependencies.\\n\\nI'd double-check the exact minimum plugin version against the React 19.2 release notes on react.dev, since I'm not certain which v6.x patch fixed all the Effect Event edge cases.\"}}],\"created\":1796872030,\"model\":\"claude-sonnet-5-5\",\"object\":\"chat.completion\",\"usage\":{\"completion_tokens\":837,\"prompt_tokens\":50,\"total_tokens\":887}}"
+    }
+  ],
+  "structuredContent": {
+    "id": "msg_011ChsJmXBAXcsH9Bqf9fUhx",
+    "choices": [
+      {
+        "finish_reason": "stop",
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "Yes, `useEffectEvent` is stable as of **React 19.2** (released October 2025). You no longer need an experimental or canary build. Make sure `react` and `react-dom` are both on 19.2 or later.\n\n## Import\n\n```js\nimport { useEffectEvent } from 'react';\n```\n\n## Example\n\n```jsx\nimport { useEffect, useEffectEvent } from 'react';\n\nfunction ChatRoom({ roomId, theme }) {\n  const onConnected = useEffectEvent(() => {\n    showNotification('Connected!', theme);\n  });\n\n  useEffect(() => {\n    const connection = createConnection(roomId);\n    connection.on('connected', () => {\n      onConnected();\n    });\n    connection.connect();\n    return () => connection.disconnect();\n  }, [roomId]); // theme changes won't reconnect\n}\n```\n\n## Rules to keep in mind\n\n- **Call it only from inside effects** (or other Effect Events), not during render or from arbitrary event handlers.\n- **Don't add it to the dependency array.** It's intentionally not a reactive value.\n- **Don't pass it to other components or hooks.** Define it in the same component or hook as the effect that uses it.\n- Use it for logic that is conceptually an \"event\" fired from an effect and needs the latest props or state without causing the effect to re-run. Don't use it just to silence the exhaustive-deps lint rule.\n\n## Tooling\n\nUpgrade to **`eslint-plugin-react-hooks` v6 or later**. Older versions of the `exhaustive-deps` rule don't know about Effect Events and may incorrectly demand that you list them as dependencies.\n\nI'd double-check the exact minimum plugin version against the React 19.2 release notes on react.dev, since I'm not certain which v6.x patch fixed all the Effect Event edge cases."
+        }
+      }
+    ],
+    "created": 1796872030,
+    "model": "claude-sonnet-5-5",
+    "object": "chat.completion",
+    "usage": {
+      "completion_tokens": 837,
+      "prompt_tokens": 50,
+      "total_tokens": 887
+    }
+  },
+  "meta": {
+    "http_status": 200
+  }
+}

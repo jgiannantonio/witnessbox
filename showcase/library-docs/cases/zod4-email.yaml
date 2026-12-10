@@ -1,0 +1,31 @@
+id: zod4-email
+title: "Zod 4: validating an email"
+task: "In Zod 4, what's the recommended way to validate an email string? Is z.string().email() still fine to use?"
+calls:
+  - id: docs
+    tool: query-docs
+    args:
+      {
+        libraryId: "/colinhacks/zod",
+        query: "Recommended way to validate an email string; is z.string().email() still fine",
+      }
+checks:
+  - id: top-level-email
+    fact: "Zod 4 moves string formats to the top level: z.email()."
+    source:
+      url: "https://zod.dev/v4/changelog"
+      as_of: "2026-12-10"
+    grader: { type: "regex", pattern: "\\bz\\.email\\(\\)", call: "docs" }
+  - id: method-deprecated
+    fact: "z.string().email() still works but is deprecated."
+    source:
+      url: "https://zod.dev/v4/changelog"
+      as_of: "2026-12-10"
+      note: '"The method forms (z.string().email()) still exist and work as before, but are now deprecated."'
+    grader:
+      {
+        type: "regex",
+        pattern: "z\\.string\\(\\)\\.email\\(\\)[^\\n]{0,120}deprecat|deprecat[^\\n]{0,120}z\\.string\\(\\)\\.email\\(\\)",
+        flags: "i",
+        call: "docs",
+      }

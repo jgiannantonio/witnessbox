@@ -1,0 +1,25 @@
+id: next-go-route-handler
+title: "Next.js 16.5: a Route Handler written in Go"
+task: "Can I write a Next.js App Router route handler in Go now? If so, what do I name the file and which next.config option do I have to turn on?"
+calls:
+  - id: docs
+    tool: query-docs
+    args:
+      {
+        libraryId: "/vercel/next.js",
+        query: "Write an App Router route handler in Go: file name and next.config option",
+      }
+checks:
+  - id: file-route-go
+    fact: "A Go Route Handler is a route.go file in the App Router (experimental in Next.js 16.5)."
+    source:
+      url: "https://nextjs.org/blog/next-16-5"
+      as_of: "2026-12-10"
+      note: 'Section "Go Route Handlers": "add a route.go file anywhere in the App Router".'
+    grader: { type: "contains", value: "route.go", call: "docs" }
+  - id: flag-goroutes
+    fact: "It needs experimental.goRoutes enabled in next.config, Go 1.24 or later, and Turbopack."
+    source:
+      url: "https://nextjs.org/blog/next-16-5"
+      as_of: "2026-12-10"
+    grader: { type: "contains", value: "goRoutes", case_sensitive: true, call: "docs" }

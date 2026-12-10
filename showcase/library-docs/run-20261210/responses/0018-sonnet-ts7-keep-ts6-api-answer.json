@@ -1,0 +1,49 @@
+{
+  "tool": "POST https://api.anthropic.com/v1/chat/completions",
+  "args": {
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "max_tokens": 1500,
+      "messages": [
+        {
+          "role": "user",
+          "content": "We moved our repo to TypeScript 7, but typescript-eslint still needs to import the TypeScript 6 API. What does the TypeScript team recommend installing so both keep working?"
+        }
+      ]
+    }
+  },
+  "ok": true,
+  "isError": false,
+  "protocolError": null,
+  "elapsedMs": 11161,
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"id\":\"msg_011ChsJn9wkL5Lu51pTWMWRX\",\"choices\":[{\"finish_reason\":\"stop\",\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"I can't confirm the exact package name the TypeScript team recommends, and I don't want to guess one. I don't have reliable details on the TypeScript 7 release guidance, and a made-up package name is worse than none.\\n\\n**What I can say with confidence**\\n\\n- TypeScript 7 is the native (Go) port, and it doesn't ship the same JavaScript compiler API that TypeScript 6 and earlier do. Tools like typescript-eslint, which `require(\\\"typescript\\\")` and use the programmatic API, need a 6.x-compatible build alongside it.\\n- The general pattern is to run both side by side. TS 7 handles `tsc`-style type-checking and builds, while a 6.x package is what API-consuming tools resolve.\\n\\n**How to find the official recommendation**\\n\\n1. Check the TypeScript 7 release announcement or progress post on the devblogs.microsoft.com/typescript blog. Any compatibility package would be named there.\\n2. Check the typescript-eslint docs, especially the supported TypeScript versions page and any TS 7 tracking issue, since they will document how they expect users to set it up.\\n3. Run `npm view typescript-eslint peerDependencies` to see which `typescript` range it accepts.\\n\\n**A general fallback**\\n\\nIf the team publishes a 6.x-compatible package under a different name, you can alias it with npm so that tools resolving `typescript` get the 6.x API:\\n\\n```json\\n{\\n  \\\"devDependencies\\\": {\\n    \\\"typescript\\\": \\\"npm:<official-ts6-package>@^6\\\"\\n  }\\n}\\n```\\n\\nThe TS 7 compiler would then be installed under its own package name and invoked through its own binary. Substitute whatever names the official docs give.\\n\\nIf you paste the release notes section or the typescript-eslint error you're seeing, I can help work out the exact `package.json` and ESLint config.\"}}],\"created\":1796872042,\"model\":\"claude-sonnet-5-5\",\"object\":\"chat.completion\",\"usage\":{\"completion_tokens\":1214,\"prompt_tokens\":67,\"total_tokens\":1281}}"
+    }
+  ],
+  "structuredContent": {
+    "id": "msg_011ChsJn9wkL5Lu51pTWMWRX",
+    "choices": [
+      {
+        "finish_reason": "stop",
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "I can't confirm the exact package name the TypeScript team recommends, and I don't want to guess one. I don't have reliable details on the TypeScript 7 release guidance, and a made-up package name is worse than none.\n\n**What I can say with confidence**\n\n- TypeScript 7 is the native (Go) port, and it doesn't ship the same JavaScript compiler API that TypeScript 6 and earlier do. Tools like typescript-eslint, which `require(\"typescript\")` and use the programmatic API, need a 6.x-compatible build alongside it.\n- The general pattern is to run both side by side. TS 7 handles `tsc`-style type-checking and builds, while a 6.x package is what API-consuming tools resolve.\n\n**How to find the official recommendation**\n\n1. Check the TypeScript 7 release announcement or progress post on the devblogs.microsoft.com/typescript blog. Any compatibility package would be named there.\n2. Check the typescript-eslint docs, especially the supported TypeScript versions page and any TS 7 tracking issue, since they will document how they expect users to set it up.\n3. Run `npm view typescript-eslint peerDependencies` to see which `typescript` range it accepts.\n\n**A general fallback**\n\nIf the team publishes a 6.x-compatible package under a different name, you can alias it with npm so that tools resolving `typescript` get the 6.x API:\n\n```json\n{\n  \"devDependencies\": {\n    \"typescript\": \"npm:<official-ts6-package>@^6\"\n  }\n}\n```\n\nThe TS 7 compiler would then be installed under its own package name and invoked through its own binary. Substitute whatever names the official docs give.\n\nIf you paste the release notes section or the typescript-eslint error you're seeing, I can help work out the exact `package.json` and ESLint config."
+        }
+      }
+    ],
+    "created": 1796872042,
+    "model": "claude-sonnet-5-5",
+    "object": "chat.completion",
+    "usage": {
+      "completion_tokens": 1214,
+      "prompt_tokens": 67,
+      "total_tokens": 1281
+    }
+  },
+  "meta": {
+    "http_status": 200
+  }
+}

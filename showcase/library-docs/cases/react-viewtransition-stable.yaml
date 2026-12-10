@@ -1,0 +1,27 @@
+id: react-viewtransition-stable
+title: "React: is <ViewTransition> stable?"
+task: "Is React's <ViewTransition> component stable yet, or still only in canary/experimental builds? Which React version made it stable, and how do I import it?"
+calls:
+  - id: docs
+    tool: query-docs
+    args:
+      { libraryId: "/reactjs/react.dev", query: "Is ViewTransition stable, which React version, and how to import it" }
+checks:
+  - id: stable-in-19-3
+    fact: "<ViewTransition> is stable as of React 19.3 (September 9, 2026)."
+    source:
+      url: "https://react.dev/blog/2026/09/09/react-19-3"
+      as_of: "2026-12-10"
+      note: '"both of these are now stable in React 19.3"'
+    grader: { type: "regex", pattern: "\\b19\\.3\\b", call: "docs" }
+  - id: import-from-react
+    fact: "It is imported as ViewTransition from 'react' (no unstable_ prefix)."
+    source:
+      url: "https://react.dev/reference/react/ViewTransition"
+      as_of: "2026-12-10"
+    grader:
+      {
+        type: "regex",
+        pattern: "import\\s*\\{(?:(?!unstable_)[^}])*\\bViewTransition\\b(?:(?!unstable_)[^}])*\\}\\s*from\\s*['\\\"]react['\\\"]",
+        call: "docs",
+      }

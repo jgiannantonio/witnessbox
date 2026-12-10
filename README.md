@@ -645,6 +645,12 @@ other opt-out.
 - MCP transports: stdio and Streamable HTTP. Legacy HTTP+SSE is not supported. Token counts are an
   estimate (characters / 4).
 
+## Showcase
+
+[`showcase/`](showcase/) holds a real run: the public Context7 documentation MCP server and a plain
+frontier model with no tools, on 12 sourced questions about recent library changes. The suite, the
+scorecard, the transcript and every redacted response are committed as they came out.
+
 ## Library API
 
 Everything the CLI does is exported:

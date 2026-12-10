@@ -1,0 +1,18 @@
+{
+  "tool": "query-docs",
+  "args": {
+    "libraryId": "/tailwindlabs/tailwindcss.com",
+    "query": "Thin scrollbar and scrollbar thumb color utilities"
+  },
+  "ok": true,
+  "isError": false,
+  "protocolError": null,
+  "elapsedMs": 775,
+  "content": [
+    {
+      "type": "text",
+      "text": "### Using a thin scrollbar with scrollbar-thin\n\nSource: https://github.com/tailwindlabs/tailwindcss.com/blob/main/src/docs/scrollbar-width.mdx\n\nUse the scrollbar-thin utility to render a thinner scrollbar for scrollable elements.\n\n```html\n<!-- [!code classes:scrollbar-thin] -->\n<div class=\"scrollbar-thin overflow-auto ...\">\n  <!-- ... -->\n</div>\n```\n\n--------------------------------\n\n### Setting the scrollbar color\n\nSource: https://github.com/tailwindlabs/tailwindcss.com/blob/main/src/docs/scrollbar-color.mdx\n\nUse utilities like scrollbar-thumb-sky-700 and scrollbar-track-sky-100 to customize scrollbar colors. Thumb and track colors can be set independently; unset colors default to transparent.\n\n```html\n<!-- [!code classes:scrollbar-thumb-sky-700,scrollbar-track-sky-100] -->\n<div class=\"scrollbar-thumb-sky-700 scrollbar-track-sky-100 overflow-auto ...\">\n  <!-- ... -->\n</div>\n```\n\n--------------------------------\n\n### scrollbar-width > Examples > Using a thin scrollbar\n\nSource: https://github.com/tailwindlabs/tailwindcss.com/blob/main/src/docs/scrollbar-width.mdx\n\nUse the `scrollbar-thin` utility to use a thinner scrollbar:\n\n--------------------------------\n\n### Examples > Using a custom value\n\nSource: https://github.com/tailwindlabs/tailwindcss.com/blob/main/src/docs/scrollbar-color.mdx\n\nUse utilities like `scrollbar-thumb-[<value>]` and `scrollbar-track-[<value>]` to set scrollbar colors based on\ncompletely custom values:\n\nFor CSS variables, you can also use the `scrollbar-thumb-(<custom-property>)` and\n`scrollbar-track-(<custom-property>)` syntax:\n\n--------------------------------\n\n### Examples > Setting the scrollbar color\n\nSource: https://github.com/tailwindlabs/tailwindcss.com/blob/main/src/docs/scrollbar-color.mdx\n\nUse utilities like `scrollbar-thumb-sky-700` and `scrollbar-track-sky-100` to control the colors of a scrollbar:\n\nYou can set the thumb and track colors independently. If you set one without the other, the unset color defaults to transparent."
+    }
+  ],
+  "structuredContent": null
+}
