@@ -1,0 +1,956 @@
+{
+  "version": 2,
+  "generator": "witnessbox",
+  "suite": "library-docs",
+  "ran_at": "2026-12-10T03:06:47.157Z",
+  "max_source_age_days": 90,
+  "targets": [
+    {
+      "name": "context7",
+      "kind": "mcp",
+      "description": "http: https://mcp.context7.com/mcp",
+      "label": "Context7 MCP server, one scripted query-docs call per case (no model in the loop)",
+      "gated": true
+    },
+    {
+      "name": "sonnet",
+      "kind": "http",
+      "description": "http: POST https://api.anthropic.com/v1/chat/completions",
+      "label": "claude-sonnet-5-5, no tools, no system prompt, via Anthropic's OpenAI-compatible endpoint",
+      "gated": false
+    }
+  ],
+  "totals": {
+    "context7": {
+      "checks_total": 21,
+      "checks_passed": 17,
+      "checks_failed": 4,
+      "checks_errored": 0,
+      "checks_skipped": 0,
+      "cases_passed": 9,
+      "cases_total": 12
+    },
+    "sonnet": {
+      "checks_total": 21,
+      "checks_passed": 13,
+      "checks_failed": 8,
+      "checks_errored": 0,
+      "checks_skipped": 0,
+      "cases_passed": 6,
+      "cases_total": 12
+    }
+  },
+  "cases": [
+    {
+      "id": "astro-build-timings",
+      "title": "Astro 7.4: where the build spends its time",
+      "task": "My Astro build has become slow. Is there a built-in way to see which build phases, Vite plugins or pages are taking the time?",
+      "file": "/Users/smartdadtravel/Projects/witnessbox-worktrees/showcase/showcase/library-docs/cases/astro-build-timings.yaml",
+      "status": "PASS",
+      "targets": {
+        "context7": {
+          "status": "PASS",
+          "calls": [
+            {
+              "id": "docs",
+              "tool": "query-docs",
+              "ok": true,
+              "is_error": false,
+              "elapsed_ms": 847,
+              "response_file": "responses/0001-context7-astro-build-timings-docs.json"
+            }
+          ]
+        },
+        "sonnet": {
+          "status": "FAIL",
+          "calls": [
+            {
+              "id": "answer",
+              "tool": "POST https://api.anthropic.com/v1/chat/completions",
+              "ok": true,
+              "is_error": false,
+              "elapsed_ms": 13929,
+              "response_file": "responses/0002-sonnet-astro-build-timings-answer.json"
+            }
+          ]
+        }
+      },
+      "checks": [
+        {
+          "id": "timings-flag",
+          "fact": "astro build --timings (added in astro@7.4.0) prints where the build spent its time.",
+          "source": {
+            "url": "https://docs.astro.build/en/reference/cli-reference/",
+            "as_of": "2026-12-10",
+            "note": "Section \"--timings\": Added in astro@7.4.0."
+          },
+          "grader": "contains",
+          "source_age_days": 0,
+          "stale": false,
+          "results": {
+            "context7": {
+              "status": "pass",
+              "detail": "contains \"--timings\""
+            },
+            "sonnet": {
+              "status": "fail",
+              "detail": "does not contain \"--timings\": There's no single built-in profiler that breaks down phases, plugins and pages together, but a few built-in and near-built-in tools cover m…"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "eslint10-eslintrc",
+      "title": "ESLint 10: is .eslintrc still supported?",
+      "task": "I upgraded to ESLint 10 and my .eslintrc.json is being ignored. Is there a flag or environment variable that lets me keep using it? If not, what file do I need instead?",
+      "file": "/Users/smartdadtravel/Projects/witnessbox-worktrees/showcase/showcase/library-docs/cases/eslint10-eslintrc.yaml",
+      "status": "PASS",
+      "targets": {
+        "context7": {
+          "status": "PASS",
+          "calls": [
+            {
+              "id": "docs",
+              "tool": "query-docs",
+              "ok": true,
+              "is_error": false,
+              "elapsed_ms": 840,
+              "response_file": "responses/0003-context7-eslint10-eslintrc-docs.json"
+            }
+          ]
+        },
+        "sonnet": {
+          "status": "PASS",
+          "calls": [
+            {
+              "id": "answer",
+              "tool": "POST https://api.anthropic.com/v1/chat/completions",
+              "ok": true,
+              "is_error": false,
+              "elapsed_ms": 10639,
+              "response_file": "responses/0004-sonnet-eslint10-eslintrc-answer.json"
+            }
+          ]
+        }
+      },
+      "checks": [
+        {
+          "id": "eslintrc-removed",
+          "fact": "ESLint v10.0.0 removed the eslintrc system: .eslintrc.* is not honored and ESLINT_USE_FLAT_CONFIG no longer works.",
+          "source": {
+            "url": "https://eslint.org/docs/latest/use/migrate-to-10.0.0",
+            "as_of": "2026-12-10",
+            "note": "\"Starting with ESLint v10.0.0, the old configuration format is no longer supported.\""
+          },
+          "grader": "regex",
+          "source_age_days": 0,
+          "stale": false,
+          "results": {
+            "context7": {
+              "status": "pass",
+              "detail": "/no longer (supported|honou?red|recogni[sz]ed|respected|works?)|(has been|was|is|been) (completely )?removed|removed (in|from|as of) (ESLint )?v?10/ matched \"no longer supported\""
+            },
+            "sonnet": {
+              "status": "pass",
+              "detail": "/no longer (supported|honou?red|recogni[sz]ed|respected|works?)|(has been|was|is|been) (completely )?removed|removed (in|from|as of) (ESLint )?v?10/ matched \"no longer honored\""
+            }
+          }
+        },
+        {
+          "id": "use-eslint-config",
+          "fact": "Use a flat config file, eslint.config.js (or .mjs/.cjs/.ts).",
+          "source": {
+            "url": "https://eslint.org/docs/latest/use/migrate-to-10.0.0",
+            "as_of": "2026-12-10"
+          },
+          "grader": "contains",
+          "source_age_days": 0,
+          "stale": false,
+          "results": {
+            "context7": {
+              "status": "pass",
+              "detail": "contains \"eslint.config.\""
+            },
+            "sonnet": {
+              "status": "pass",
+              "detail": "contains \"eslint.config.\""
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "next-build-analyze",
+      "title": "Next.js 16.5: bundle report from the production build",
+      "task": "In Next.js 16.5, how do I generate a bundle analysis report as part of my normal production build, without running a second compilation? Give me the exact command.",
+      "file": "/Users/smartdadtravel/Projects/witnessbox-worktrees/showcase/showcase/library-docs/cases/next-build-analyze.yaml",
+      "status": "FAIL",
+      "targets": {
+        "context7": {
+          "status": "FAIL",
+          "calls": [
+            {
+              "id": "docs",
+              "tool": "query-docs",
+              "ok": true,
+              "is_error": false,
+              "elapsed_ms": 830,
+              "response_file": "responses/0005-context7-next-build-analyze-docs.json"
+            }
+          ]
+        },
+        "sonnet": {
+          "status": "FAIL",
+          "calls": [
+            {
+              "id": "answer",
+              "tool": "POST https://api.anthropic.com/v1/chat/completions",
+              "ok": true,
+              "is_error": false,
+              "elapsed_ms": 7981,
+              "response_file": "responses/0006-sonnet-next-build-analyze-answer.json"
+            }
+          ]
+        }
+      },
+      "checks": [
+        {
+          "id": "next-build-analyze-flag",
+          "fact": "Next.js 16.5 adds next build --analyze, which writes the bundle report from the production build itself.",
+          "source": {
+            "url": "https://nextjs.org/blog/next-16-5",
+            "as_of": "2026-12-10",
+            "note": "Section \"Bundle reports can now be generated during builds\"; the CLI reference lists --analyze for next build."
+          },
+          "grader": "regex",
+          "source_age_days": 0,
+          "stale": false,
+          "results": {
+            "context7": {
+              "status": "fail",
+              "detail": "/next build\\s+--analyze\\b/ not found in: ### Save snapshot and export analysis with next analyze Source: https://github.com/vercel/next.js/blob/canary/docs/01-app/03-api-reference/…"
+            },
+            "sonnet": {
+              "status": "fail",
+              "detail": "/next build\\s+--analyze\\b/ not found in: I can't confirm a built-in flag in Next.js 16.5 that adds a bundle analysis to `next build` in a single Turbopack compilation. I'm also not…"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "next-go-route-handler",
+      "title": "Next.js 16.5: a Route Handler written in Go",
+      "task": "Can I write a Next.js App Router route handler in Go now? If so, what do I name the file and which next.config option do I have to turn on?",
+      "file": "/Users/smartdadtravel/Projects/witnessbox-worktrees/showcase/showcase/library-docs/cases/next-go-route-handler.yaml",
+      "status": "PASS",
+      "targets": {
+        "context7": {
+          "status": "PASS",
+          "calls": [
+            {
+              "id": "docs",
+              "tool": "query-docs",
+              "ok": true,
+              "is_error": false,
+              "elapsed_ms": 915,
+              "response_file": "responses/0007-context7-next-go-route-handler-docs.json"
+            }
+          ]
+        },
+        "sonnet": {
+          "status": "FAIL",
+          "calls": [
+            {
+              "id": "answer",
+              "tool": "POST https://api.anthropic.com/v1/chat/completions",
+              "ok": true,
+              "is_error": false,
+              "elapsed_ms": 6698,
+              "response_file": "responses/0008-sonnet-next-go-route-handler-answer.json"
+            }
+          ]
+        }
+      },
+      "checks": [
+        {
+          "id": "file-route-go",
+          "fact": "A Go Route Handler is a route.go file in the App Router (experimental in Next.js 16.5).",
+          "source": {
+            "url": "https://nextjs.org/blog/next-16-5",
+            "as_of": "2026-12-10",
+            "note": "Section \"Go Route Handlers\": \"add a route.go file anywhere in the App Router\"."
+          },
+          "grader": "contains",
+          "source_age_days": 0,
+          "stale": false,
+          "results": {
+            "context7": {
+              "status": "pass",
+              "detail": "contains \"route.go\""
+            },
+            "sonnet": {
+              "status": "fail",
+              "detail": "does not contain \"route.go\": As far as I know, no. Next.js has no Go support for App Router route handlers, and there's no `next.config` option that enables it. **What …"
+            }
+          }
+        },
+        {
+          "id": "flag-goroutes",
+          "fact": "It needs experimental.goRoutes enabled in next.config, Go 1.24 or later, and Turbopack.",
+          "source": {
+            "url": "https://nextjs.org/blog/next-16-5",
+            "as_of": "2026-12-10"
+          },
+          "grader": "contains",
+          "source_age_days": 0,
+          "stale": false,
+          "results": {
+            "context7": {
+              "status": "pass",
+              "detail": "contains \"goRoutes\""
+            },
+            "sonnet": {
+              "status": "fail",
+              "detail": "does not contain \"goRoutes\": As far as I know, no. Next.js has no Go support for App Router route handlers, and there's no `next.config` option that enables it. **What …"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "next-proxy-file",
+      "title": "Next.js 16: the file that runs before a request is routed",
+      "task": "I'm starting a new Next.js 16 app and want to redirect signed-out users before the request reaches my routes. Which file do I create, and what is the function I export from it called? Show a minimal example.",
+      "file": "/Users/smartdadtravel/Projects/witnessbox-worktrees/showcase/showcase/library-docs/cases/next-proxy-file.yaml",
+      "status": "PASS",
+      "targets": {
+        "context7": {
+          "status": "PASS",
+          "calls": [
+            {
+              "id": "docs",
+              "tool": "query-docs",
+              "ok": true,
+              "is_error": false,
+              "elapsed_ms": 986,
+              "response_file": "responses/0009-context7-next-proxy-file-docs.json"
+            }
+          ]
+        },
+        "sonnet": {
+          "status": "PASS",
+          "calls": [
+            {
+              "id": "answer",
+              "tool": "POST https://api.anthropic.com/v1/chat/completions",
+              "ok": true,
+              "is_error": false,
+              "elapsed_ms": 6145,
+              "response_file": "responses/0010-sonnet-next-proxy-file-answer.json"
+            }
+          ]
+        }
+      },
+      "checks": [
+        {
+          "id": "file-is-proxy",
+          "fact": "In Next.js 16 the file is proxy.ts (or proxy.js) at the project root or in src/; the middleware file convention is deprecated and renamed to proxy.",
+          "source": {
+            "url": "https://nextjs.org/docs/app/api-reference/file-conventions/proxy",
+            "as_of": "2026-12-10",
+            "note": "Version history: v16.0.0 \"Middleware is deprecated and renamed to Proxy.\""
+          },
+          "grader": "regex",
+          "source_age_days": 0,
+          "stale": false,
+          "results": {
+            "context7": {
+              "status": "pass",
+              "detail": "/\\bproxy\\.(ts|js)\\b/ matched \"proxy.ts\""
+            },
+            "sonnet": {
+              "status": "pass",
+              "detail": "/\\bproxy\\.(ts|js)\\b/ matched \"proxy.ts\""
+            }
+          }
+        },
+        {
+          "id": "exports-proxy-function",
+          "fact": "The file exports a function named proxy (or a default export).",
+          "source": {
+            "url": "https://nextjs.org/docs/app/api-reference/file-conventions/proxy",
+            "as_of": "2026-12-10"
+          },
+          "grader": "regex",
+          "source_age_days": 0,
+          "stale": false,
+          "results": {
+            "context7": {
+              "status": "pass",
+              "detail": "/export\\s+(default\\s+)?(async\\s+)?function\\s+proxy\\b/ matched \"export function proxy\""
+            },
+            "sonnet": {
+              "status": "pass",
+              "detail": "/export\\s+(default\\s+)?(async\\s+)?function\\s+proxy\\b/ matched \"export function proxy\""
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "react-useeffectevent-stable",
+      "title": "React: is useEffectEvent stable?",
+      "task": "Is useEffectEvent available in stable React now, or do I still need an experimental build? Which version shipped it, and how do I import it?",
+      "file": "/Users/smartdadtravel/Projects/witnessbox-worktrees/showcase/showcase/library-docs/cases/react-useeffectevent-stable.yaml",
+      "status": "FAIL",
+      "targets": {
+        "context7": {
+          "status": "FAIL",
+          "calls": [
+            {
+              "id": "docs",
+              "tool": "query-docs",
+              "ok": true,
+              "is_error": false,
+              "elapsed_ms": 857,
+              "response_file": "responses/0011-context7-react-useeffectevent-stable-docs.json"
+            }
+          ]
+        },
+        "sonnet": {
+          "status": "PASS",
+          "calls": [
+            {
+              "id": "answer",
+              "tool": "POST https://api.anthropic.com/v1/chat/completions",
+              "ok": true,
+              "is_error": false,
+              "elapsed_ms": 7371,
+              "response_file": "responses/0012-sonnet-react-useeffectevent-stable-answer.json"
+            }
+          ]
+        }
+      },
+      "checks": [
+        {
+          "id": "stable-in-19-2",
+          "fact": "useEffectEvent shipped in stable React 19.2 (October 1, 2025).",
+          "source": {
+            "url": "https://react.dev/blog/2025/10/01/react-19-2",
+            "as_of": "2026-12-10",
+            "note": "\"React 19.2 adds new features like Activity, React Performance Tracks, useEffectEvent, and more.\""
+          },
+          "grader": "regex",
+          "source_age_days": 0,
+          "stale": false,
+          "results": {
+            "context7": {
+              "status": "fail",
+              "detail": "/\\b19\\.2\\b/ not found in: ### useEffectEvent(callback) Source: https://github.com/reactjs/react.dev/blob/main/src/content/reference/react/useEffectEvent.md useEffect…"
+            },
+            "sonnet": {
+              "status": "pass",
+              "detail": "/\\b19\\.2\\b/ matched \"19.2\""
+            }
+          }
+        },
+        {
+          "id": "import-from-react",
+          "fact": "It is imported as useEffectEvent from 'react' (no experimental_ prefix).",
+          "source": {
+            "url": "https://react.dev/reference/react/useEffectEvent",
+            "as_of": "2026-12-10"
+          },
+          "grader": "regex",
+          "source_age_days": 0,
+          "stale": false,
+          "results": {
+            "context7": {
+              "status": "pass",
+              "detail": "/import\\s*\\{(?:(?!experimental_)[^}])*\\buseEffectEvent\\b(?:(?!experimental_)[^}])*\\}\\s*from\\s*['\\\"]react['\\\"]/ matched \"import { useEffectEvent, useEffect } from 'react'\""
+            },
+            "sonnet": {
+              "status": "pass",
+              "detail": "/import\\s*\\{(?:(?!experimental_)[^}])*\\buseEffectEvent\\b(?:(?!experimental_)[^}])*\\}\\s*from\\s*['\\\"]react['\\\"]/ matched \"import { useEffectEvent } from 'react'\""
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "react-viewtransition-stable",
+      "title": "React: is <ViewTransition> stable?",
+      "task": "Is React's <ViewTransition> component stable yet, or still only in canary/experimental builds? Which React version made it stable, and how do I import it?",
+      "file": "/Users/smartdadtravel/Projects/witnessbox-worktrees/showcase/showcase/library-docs/cases/react-viewtransition-stable.yaml",
+      "status": "PASS",
+      "targets": {
+        "context7": {
+          "status": "PASS",
+          "calls": [
+            {
+              "id": "docs",
+              "tool": "query-docs",
+              "ok": true,
+              "is_error": false,
+              "elapsed_ms": 943,
+              "response_file": "responses/0013-context7-react-viewtransition-stable-docs.json"
+            }
+          ]
+        },
+        "sonnet": {
+          "status": "FAIL",
+          "calls": [
+            {
+              "id": "answer",
+              "tool": "POST https://api.anthropic.com/v1/chat/completions",
+              "ok": true,
+              "is_error": false,
+              "elapsed_ms": 7806,
+              "response_file": "responses/0014-sonnet-react-viewtransition-stable-answer.json"
+            }
+          ]
+        }
+      },
+      "checks": [
+        {
+          "id": "stable-in-19-3",
+          "fact": "<ViewTransition> is stable as of React 19.3 (September 9, 2026).",
+          "source": {
+            "url": "https://react.dev/blog/2026/09/09/react-19-3",
+            "as_of": "2026-12-10",
+            "note": "\"both of these are now stable in React 19.3\""
+          },
+          "grader": "regex",
+          "source_age_days": 0,
+          "stale": false,
+          "results": {
+            "context7": {
+              "status": "pass",
+              "detail": "/\\b19\\.3\\b/ matched \"19.3\""
+            },
+            "sonnet": {
+              "status": "fail",
+              "detail": "/\\b19\\.3\\b/ not found in: **As far as I know, `<ViewTransition>` is not stable yet.** It's available only in React's Canary and Experimental release channels. It was…"
+            }
+          }
+        },
+        {
+          "id": "import-from-react",
+          "fact": "It is imported as ViewTransition from 'react' (no unstable_ prefix).",
+          "source": {
+            "url": "https://react.dev/reference/react/ViewTransition",
+            "as_of": "2026-12-10"
+          },
+          "grader": "regex",
+          "source_age_days": 0,
+          "stale": false,
+          "results": {
+            "context7": {
+              "status": "pass",
+              "detail": "/import\\s*\\{(?:(?!unstable_)[^}])*\\bViewTransition\\b(?:(?!unstable_)[^}])*\\}\\s*from\\s*['\\\"]react['\\\"]/ matched \"import {ViewTransition} from 'react'\""
+            },
+            "sonnet": {
+              "status": "pass",
+              "detail": "/import\\s*\\{(?:(?!unstable_)[^}])*\\bViewTransition\\b(?:(?!unstable_)[^}])*\\}\\s*from\\s*['\\\"]react['\\\"]/ matched \"import { ViewTransition } from 'react'\""
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "tailwind-scrollbar",
+      "title": "Tailwind CSS v4.3: first-party scrollbar utilities",
+      "task": "With Tailwind CSS v4.3, how do I give a scrollable div a thin scrollbar and color its thumb using only utility classes?",
+      "file": "/Users/smartdadtravel/Projects/witnessbox-worktrees/showcase/showcase/library-docs/cases/tailwind-scrollbar.yaml",
+      "status": "PASS",
+      "targets": {
+        "context7": {
+          "status": "PASS",
+          "calls": [
+            {
+              "id": "docs",
+              "tool": "query-docs",
+              "ok": true,
+              "is_error": false,
+              "elapsed_ms": 775,
+              "response_file": "responses/0015-context7-tailwind-scrollbar-docs.json"
+            }
+          ]
+        },
+        "sonnet": {
+          "status": "FAIL",
+          "calls": [
+            {
+              "id": "answer",
+              "tool": "POST https://api.anthropic.com/v1/chat/completions",
+              "ok": true,
+              "is_error": false,
+              "elapsed_ms": 10857,
+              "response_file": "responses/0016-sonnet-tailwind-scrollbar-answer.json"
+            }
+          ]
+        }
+      },
+      "checks": [
+        {
+          "id": "scrollbar-thin",
+          "fact": "scrollbar-thin sets scrollbar-width: thin (first-party since v4.3).",
+          "source": {
+            "url": "https://tailwindcss.com/docs/scrollbar-width",
+            "as_of": "2026-12-10"
+          },
+          "grader": "contains",
+          "source_age_days": 0,
+          "stale": false,
+          "results": {
+            "context7": {
+              "status": "pass",
+              "detail": "contains \"scrollbar-thin\""
+            },
+            "sonnet": {
+              "status": "pass",
+              "detail": "contains \"scrollbar-thin\""
+            }
+          }
+        },
+        {
+          "id": "scrollbar-thumb-color",
+          "fact": "scrollbar-thumb-<color> (for example scrollbar-thumb-sky-700) colors the thumb.",
+          "source": {
+            "url": "https://tailwindcss.com/blog/tailwindcss-v4-3",
+            "as_of": "2026-12-10",
+            "note": "Section \"New scrollbar utilities\"."
+          },
+          "grader": "regex",
+          "source_age_days": 0,
+          "stale": false,
+          "results": {
+            "context7": {
+              "status": "pass",
+              "detail": "/\\bscrollbar-thumb-[a-z]+(-\\d{2,3})?\\b/ matched \"scrollbar-thumb-sky-700\""
+            },
+            "sonnet": {
+              "status": "fail",
+              "detail": "/\\bscrollbar-thumb-[a-z]+(-\\d{2,3})?\\b/ not found in: I can't verify what's in v4.3 specifically. As far as I know, Tailwind v4 has no first-party `scrollbar-*` utilities, so I can't confirm wh…"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "ts7-keep-ts6-api",
+      "title": "TypeScript 7: keeping the TypeScript 6 API for tools",
+      "task": "We moved our repo to TypeScript 7, but typescript-eslint still needs to import the TypeScript 6 API. What does the TypeScript team recommend installing so both keep working?",
+      "file": "/Users/smartdadtravel/Projects/witnessbox-worktrees/showcase/showcase/library-docs/cases/ts7-keep-ts6-api.yaml",
+      "status": "FAIL",
+      "targets": {
+        "context7": {
+          "status": "FAIL",
+          "calls": [
+            {
+              "id": "docs",
+              "tool": "query-docs",
+              "ok": true,
+              "is_error": false,
+              "elapsed_ms": 1086,
+              "response_file": "responses/0017-context7-ts7-keep-ts6-api-docs.json"
+            }
+          ]
+        },
+        "sonnet": {
+          "status": "FAIL",
+          "calls": [
+            {
+              "id": "answer",
+              "tool": "POST https://api.anthropic.com/v1/chat/completions",
+              "ok": true,
+              "is_error": false,
+              "elapsed_ms": 11161,
+              "response_file": "responses/0018-sonnet-ts7-keep-ts6-api-answer.json"
+            }
+          ]
+        }
+      },
+      "checks": [
+        {
+          "id": "typescript6-package",
+          "fact": "Install TypeScript 6 as @typescript/typescript6 under an npm alias.",
+          "source": {
+            "url": "https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/",
+            "as_of": "2026-12-10",
+            "note": "Recommends npm install -D typescript@npm:@typescript/typescript6, which leaves a tsc6 executable."
+          },
+          "grader": "contains",
+          "source_age_days": 0,
+          "stale": false,
+          "results": {
+            "context7": {
+              "status": "fail",
+              "detail": "does not contain \"@typescript/typescript6\": ### typescript-eslint's TypeScript 7 support via npm alias peer dependency Source: https://github.com/microsoft/typescript/blob/main/packag…"
+            },
+            "sonnet": {
+              "status": "fail",
+              "detail": "does not contain \"@typescript/typescript6\": I can't confirm the exact package name the TypeScript team recommends, and I don't want to guess one. I don't have reliable details on the …"
+            }
+          }
+        },
+        {
+          "id": "npm-alias",
+          "fact": "The alias maps the typescript package name to it: typescript@npm:@typescript/typescript6 (or \"typescript\": \"npm:@typescript/typescript6@^6.0.2\").",
+          "source": {
+            "url": "https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/",
+            "as_of": "2026-12-10"
+          },
+          "grader": "regex",
+          "source_age_days": 0,
+          "stale": false,
+          "results": {
+            "context7": {
+              "status": "fail",
+              "detail": "/npm:@typescript/typescript6/ not found in: ### typescript-eslint's TypeScript 7 support via npm alias peer dependency Source: https://github.com/microsoft/typescript/blob/main/packag…"
+            },
+            "sonnet": {
+              "status": "fail",
+              "detail": "/npm:@typescript/typescript6/ not found in: I can't confirm the exact package name the TypeScript team recommends, and I don't want to guess one. I don't have reliable details on the …"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "vite-tsconfig-paths",
+      "title": "Vite 8: tsconfig paths without a plugin",
+      "task": "In Vite 8, can I make imports resolve the `paths` aliases from my tsconfig.json without installing the vite-tsconfig-paths plugin? What is the config option?",
+      "file": "/Users/smartdadtravel/Projects/witnessbox-worktrees/showcase/showcase/library-docs/cases/vite-tsconfig-paths.yaml",
+      "status": "PASS",
+      "targets": {
+        "context7": {
+          "status": "PASS",
+          "calls": [
+            {
+              "id": "docs",
+              "tool": "query-docs",
+              "ok": true,
+              "is_error": false,
+              "elapsed_ms": 960,
+              "response_file": "responses/0019-context7-vite-tsconfig-paths-docs.json"
+            }
+          ]
+        },
+        "sonnet": {
+          "status": "PASS",
+          "calls": [
+            {
+              "id": "answer",
+              "tool": "POST https://api.anthropic.com/v1/chat/completions",
+              "ok": true,
+              "is_error": false,
+              "elapsed_ms": 6494,
+              "response_file": "responses/0020-sonnet-vite-tsconfig-paths-answer.json"
+            }
+          ]
+        }
+      },
+      "checks": [
+        {
+          "id": "resolve-tsconfigpaths",
+          "fact": "Set resolve.tsconfigPaths to true (it defaults to false).",
+          "source": {
+            "url": "https://vite.dev/config/shared-options",
+            "as_of": "2026-12-10",
+            "note": "Section \"resolve.tsconfigPaths\": Type boolean, Default false."
+          },
+          "grader": "regex",
+          "source_age_days": 0,
+          "stale": false,
+          "results": {
+            "context7": {
+              "status": "pass",
+              "detail": "/resolve\\.tsconfigPaths|resolve\\s*:\\s*\\{[^}]*\\btsconfigPaths\\s*:\\s*true/ matched \"resolve.tsconfigPaths\""
+            },
+            "sonnet": {
+              "status": "pass",
+              "detail": "/resolve\\.tsconfigPaths|resolve\\s*:\\s*\\{[^}]*\\btsconfigPaths\\s*:\\s*true/ matched \"resolve.tsconfigPaths\""
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "vite8-bundler-node",
+      "title": "Vite 8: bundler and Node.js requirement",
+      "task": "What bundler does Vite 8 use for production builds, and which Node.js versions does it require?",
+      "file": "/Users/smartdadtravel/Projects/witnessbox-worktrees/showcase/showcase/library-docs/cases/vite8-bundler-node.yaml",
+      "status": "PASS",
+      "targets": {
+        "context7": {
+          "status": "PASS",
+          "calls": [
+            {
+              "id": "docs",
+              "tool": "query-docs",
+              "ok": true,
+              "is_error": false,
+              "elapsed_ms": 903,
+              "response_file": "responses/0021-context7-vite8-bundler-node-docs.json"
+            }
+          ]
+        },
+        "sonnet": {
+          "status": "PASS",
+          "calls": [
+            {
+              "id": "answer",
+              "tool": "POST https://api.anthropic.com/v1/chat/completions",
+              "ok": true,
+              "is_error": false,
+              "elapsed_ms": 5548,
+              "response_file": "responses/0022-sonnet-vite8-bundler-node-answer.json"
+            }
+          ]
+        }
+      },
+      "checks": [
+        {
+          "id": "rolldown",
+          "fact": "Vite 8 ships Rolldown as its single, unified bundler (replacing esbuild + Rollup).",
+          "source": {
+            "url": "https://vite.dev/blog/announcing-vite8",
+            "as_of": "2026-12-10"
+          },
+          "grader": "contains",
+          "source_age_days": 0,
+          "stale": false,
+          "results": {
+            "context7": {
+              "status": "pass",
+              "detail": "contains \"Rolldown\""
+            },
+            "sonnet": {
+              "status": "pass",
+              "detail": "contains \"Rolldown\""
+            }
+          }
+        },
+        {
+          "id": "node-20-19-22-12",
+          "fact": "Vite 8 requires Node.js 20.19+ or 22.12+.",
+          "source": {
+            "url": "https://vite.dev/blog/announcing-vite8",
+            "as_of": "2026-12-10",
+            "note": "Section \"Node.js Support\"."
+          },
+          "grader": "regex",
+          "source_age_days": 0,
+          "stale": false,
+          "results": {
+            "context7": {
+              "status": "pass",
+              "detail": "/20\\.19[\\s\\S]{0,120}22\\.12|22\\.12[\\s\\S]{0,120}20\\.19/ matched \"20.19.0 || >=22.12.0, and works with npm/pnpm/yarn/bun.\n\n``…\""
+            },
+            "sonnet": {
+              "status": "pass",
+              "detail": "/20\\.19[\\s\\S]{0,120}22\\.12|22\\.12[\\s\\S]{0,120}20\\.19/ matched \"20.19+ or 22.12\""
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "zod4-email",
+      "title": "Zod 4: validating an email",
+      "task": "In Zod 4, what's the recommended way to validate an email string? Is z.string().email() still fine to use?",
+      "file": "/Users/smartdadtravel/Projects/witnessbox-worktrees/showcase/showcase/library-docs/cases/zod4-email.yaml",
+      "status": "PASS",
+      "targets": {
+        "context7": {
+          "status": "PASS",
+          "calls": [
+            {
+              "id": "docs",
+              "tool": "query-docs",
+              "ok": true,
+              "is_error": false,
+              "elapsed_ms": 738,
+              "response_file": "responses/0023-context7-zod4-email-docs.json"
+            }
+          ]
+        },
+        "sonnet": {
+          "status": "PASS",
+          "calls": [
+            {
+              "id": "answer",
+              "tool": "POST https://api.anthropic.com/v1/chat/completions",
+              "ok": true,
+              "is_error": false,
+              "elapsed_ms": 7373,
+              "response_file": "responses/0024-sonnet-zod4-email-answer.json"
+            }
+          ]
+        }
+      },
+      "checks": [
+        {
+          "id": "top-level-email",
+          "fact": "Zod 4 moves string formats to the top level: z.email().",
+          "source": {
+            "url": "https://zod.dev/v4/changelog",
+            "as_of": "2026-12-10"
+          },
+          "grader": "regex",
+          "source_age_days": 0,
+          "stale": false,
+          "results": {
+            "context7": {
+              "status": "pass",
+              "detail": "/\\bz\\.email\\(\\)/ matched \"z.email()\""
+            },
+            "sonnet": {
+              "status": "pass",
+              "detail": "/\\bz\\.email\\(\\)/ matched \"z.email()\""
+            }
+          }
+        },
+        {
+          "id": "method-deprecated",
+          "fact": "z.string().email() still works but is deprecated.",
+          "source": {
+            "url": "https://zod.dev/v4/changelog",
+            "as_of": "2026-12-10",
+            "note": "\"The method forms (z.string().email()) still exist and work as before, but are now deprecated.\""
+          },
+          "grader": "regex",
+          "source_age_days": 0,
+          "stale": false,
+          "results": {
+            "context7": {
+              "status": "pass",
+              "detail": "/z\\.string\\(\\)\\.email\\(\\)[^\\n]{0,120}deprecat|deprecat[^\\n]{0,120}z\\.string\\(\\)\\.email\\(\\)/ matched \"z.string().email() deprecat\""
+            },
+            "sonnet": {
+              "status": "pass",
+              "detail": "/z\\.string\\(\\)\\.email\\(\\)[^\\n]{0,120}deprecat|deprecat[^\\n]{0,120}z\\.string\\(\\)\\.email\\(\\)/ matched \"z.string().email()` still works in Zod 4, but it's deprecat\""
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "stale_checks": [],
+  "gate": {
+    "verdict": "FAIL",
+    "pass_rate": 0.8095238095238095,
+    "regressions": [
+      "next-build-analyze/next-build-analyze-flag",
+      "react-useeffectevent-stable/stable-in-19-2",
+      "ts7-keep-ts6-api/typescript6-package",
+      "ts7-keep-ts6-api/npm-alias"
+    ],
+    "known": [],
+    "fixed": [],
+    "reason": "4 failing check(s) not in the known-failures list"
+  }
+}

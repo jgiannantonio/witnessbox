@@ -1,0 +1,49 @@
+{
+  "tool": "POST https://api.anthropic.com/v1/chat/completions",
+  "args": {
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "max_tokens": 1500,
+      "messages": [
+        {
+          "role": "user",
+          "content": "With Tailwind CSS v4.3, how do I give a scrollable div a thin scrollbar and color its thumb using only utility classes?"
+        }
+      ]
+    }
+  },
+  "ok": true,
+  "isError": false,
+  "protocolError": null,
+  "elapsedMs": 10857,
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"id\":\"msg_011ChsJmoMVyDL6cUA6g9D4s\",\"choices\":[{\"finish_reason\":\"stop\",\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"I can't verify what's in v4.3 specifically. As far as I know, Tailwind v4 has no first-party `scrollbar-*` utilities, so I can't confirm whether 4.3 added any. The approach below works in v4 regardless, because it only uses arbitrary-property utilities that map to the standard CSS properties.\\n\\n## Utility-only approach\\n\\n```html\\n<div class=\\\"h-64 overflow-y-auto [scrollbar-width:thin] [scrollbar-color:var(--color-slate-400)_transparent]\\\">\\n  <!-- long content -->\\n</div>\\n```\\n\\n- `[scrollbar-width:thin]` gives a thin scrollbar (`auto | thin | none`).\\n- `[scrollbar-color:thumb_track]` takes the thumb color first, then the track color. Underscores stand in for spaces.\\n- `var(--color-slate-400)` uses Tailwind v4's theme variables, which are exposed as CSS variables. You can also use any color, such as `[scrollbar-color:#94a3b8_transparent]`.\\n\\n## Variants work as usual\\n\\n```html\\n<div class=\\\"h-64 overflow-y-auto\\n            [scrollbar-width:thin]\\n            [scrollbar-color:var(--color-slate-300)_transparent]\\n            hover:[scrollbar-color:var(--color-slate-400)_transparent]\\n            dark:[scrollbar-color:var(--color-slate-600)_transparent]\\\">\\n```\\n\\n## Notes\\n\\n- Browser support for `scrollbar-width` and `scrollbar-color` is Firefox 64+, Chrome 121+ and Safari 18.2+.\\n- In browsers that support the standard properties, `::-webkit-scrollbar` styling is ignored. If you need to support older WebKit browsers, add a fallback such as `[&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:bg-slate-400 [&::-webkit-scrollbar-thumb]:rounded-full`.\\n- If you reuse this pattern a lot, wrap it in a component or define a custom `@utility scrollbar-thin { ... }` in your CSS. That's one small CSS addition rather than pure utility classes.\\n\\nIf 4.3's docs list dedicated scrollbar utilities, prefer those, but the arbitrary-property version above will keep working either way.\"}}],\"created\":1796872037,\"model\":\"claude-sonnet-5-5\",\"object\":\"chat.completion\",\"usage\":{\"completion_tokens\":1353,\"prompt_tokens\":53,\"total_tokens\":1406}}"
+    }
+  ],
+  "structuredContent": {
+    "id": "msg_011ChsJmoMVyDL6cUA6g9D4s",
+    "choices": [
+      {
+        "finish_reason": "stop",
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "I can't verify what's in v4.3 specifically. As far as I know, Tailwind v4 has no first-party `scrollbar-*` utilities, so I can't confirm whether 4.3 added any. The approach below works in v4 regardless, because it only uses arbitrary-property utilities that map to the standard CSS properties.\n\n## Utility-only approach\n\n```html\n<div class=\"h-64 overflow-y-auto [scrollbar-width:thin] [scrollbar-color:var(--color-slate-400)_transparent]\">\n  <!-- long content -->\n</div>\n```\n\n- `[scrollbar-width:thin]` gives a thin scrollbar (`auto | thin | none`).\n- `[scrollbar-color:thumb_track]` takes the thumb color first, then the track color. Underscores stand in for spaces.\n- `var(--color-slate-400)` uses Tailwind v4's theme variables, which are exposed as CSS variables. You can also use any color, such as `[scrollbar-color:#94a3b8_transparent]`.\n\n## Variants work as usual\n\n```html\n<div class=\"h-64 overflow-y-auto\n            [scrollbar-width:thin]\n            [scrollbar-color:var(--color-slate-300)_transparent]\n            hover:[scrollbar-color:var(--color-slate-400)_transparent]\n            dark:[scrollbar-color:var(--color-slate-600)_transparent]\">\n```\n\n## Notes\n\n- Browser support for `scrollbar-width` and `scrollbar-color` is Firefox 64+, Chrome 121+ and Safari 18.2+.\n- In browsers that support the standard properties, `::-webkit-scrollbar` styling is ignored. If you need to support older WebKit browsers, add a fallback such as `[&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:bg-slate-400 [&::-webkit-scrollbar-thumb]:rounded-full`.\n- If you reuse this pattern a lot, wrap it in a component or define a custom `@utility scrollbar-thin { ... }` in your CSS. That's one small CSS addition rather than pure utility classes.\n\nIf 4.3's docs list dedicated scrollbar utilities, prefer those, but the arbitrary-property version above will keep working either way."
+        }
+      }
+    ],
+    "created": 1796872037,
+    "model": "claude-sonnet-5-5",
+    "object": "chat.completion",
+    "usage": {
+      "completion_tokens": 1353,
+      "prompt_tokens": 53,
+      "total_tokens": 1406
+    }
+  },
+  "meta": {
+    "http_status": 200
+  }
+}

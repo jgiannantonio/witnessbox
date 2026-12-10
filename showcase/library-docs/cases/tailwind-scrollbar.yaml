@@ -1,0 +1,21 @@
+id: tailwind-scrollbar
+title: "Tailwind CSS v4.3: first-party scrollbar utilities"
+task: "With Tailwind CSS v4.3, how do I give a scrollable div a thin scrollbar and color its thumb using only utility classes?"
+calls:
+  - id: docs
+    tool: query-docs
+    args: { libraryId: "/tailwindlabs/tailwindcss.com", query: "Thin scrollbar and scrollbar thumb color utilities" }
+checks:
+  - id: scrollbar-thin
+    fact: "scrollbar-thin sets scrollbar-width: thin (first-party since v4.3)."
+    source:
+      url: "https://tailwindcss.com/docs/scrollbar-width"
+      as_of: "2026-12-10"
+    grader: { type: "contains", value: "scrollbar-thin", call: "docs" }
+  - id: scrollbar-thumb-color
+    fact: "scrollbar-thumb-<color> (for example scrollbar-thumb-sky-700) colors the thumb."
+    source:
+      url: "https://tailwindcss.com/blog/tailwindcss-v4-3"
+      as_of: "2026-12-10"
+      note: 'Section "New scrollbar utilities".'
+    grader: { type: "regex", pattern: "\\bscrollbar-thumb-[a-z]+(-\\d{2,3})?\\b", call: "docs" }

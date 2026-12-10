@@ -1,0 +1,19 @@
+id: astro-build-timings
+title: "Astro 7.4: where the build spends its time"
+task: "My Astro build has become slow. Is there a built-in way to see which build phases, Vite plugins or pages are taking the time?"
+calls:
+  - id: docs
+    tool: query-docs
+    args:
+      {
+        libraryId: "/withastro/docs",
+        query: "Show where astro build spends its time: build phases, Vite plugins, pages",
+      }
+checks:
+  - id: timings-flag
+    fact: "astro build --timings (added in astro@7.4.0) prints where the build spent its time."
+    source:
+      url: "https://docs.astro.build/en/reference/cli-reference/"
+      as_of: "2026-12-10"
+      note: 'Section "--timings": Added in astro@7.4.0.'
+    grader: { type: "contains", value: "--timings", call: "docs" }

@@ -1,0 +1,49 @@
+{
+  "tool": "POST https://api.anthropic.com/v1/chat/completions",
+  "args": {
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "max_tokens": 1500,
+      "messages": [
+        {
+          "role": "user",
+          "content": "I'm starting a new Next.js 16 app and want to redirect signed-out users before the request reaches my routes. Which file do I create, and what is the function I export from it called? Show a minimal example."
+        }
+      ]
+    }
+  },
+  "ok": true,
+  "isError": false,
+  "protocolError": null,
+  "elapsedMs": 6145,
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"id\":\"msg_011ChsJmHfK3NAuLme69kggx\",\"choices\":[{\"finish_reason\":\"stop\",\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"# Use `proxy.ts` in Next.js 16\\n\\nIn Next.js 16, the `middleware` file convention was renamed to **`proxy`**. Create `proxy.ts` (or `.js`) at the project root, or inside `src/` if you use that layout. It exports a function named **`proxy`**. A default export also works.\\n\\n```ts\\n// proxy.ts\\nimport { NextRequest, NextResponse } from 'next/server'\\n\\nexport function proxy(request: NextRequest) {\\n  const session = request.cookies.get('session')?.value\\n\\n  if (!session) {\\n    const loginUrl = new URL('/login', request.url)\\n    loginUrl.searchParams.set('from', request.nextUrl.pathname)\\n    return NextResponse.redirect(loginUrl)\\n  }\\n\\n  return NextResponse.next()\\n}\\n\\nexport const config = {\\n  // Run on everything except login, API auth routes, and static assets\\n  matcher: ['/((?!login|api/auth|_next/static|_next/image|favicon.ico).*)'],\\n}\\n```\\n\\n## Notes\\n\\n- **Name change:** `middleware.ts` with `export function middleware` still works in 16 but is deprecated. If you're migrating, run `npx @next/codemod@canary middleware-to-proxy .`.\\n- **Runtime:** `proxy` runs on the Node.js runtime. The edge runtime isn't supported there.\\n- **Keep checks optimistic:** Checking for a cookie, or verifying a signed token, is fine here. Don't do slow database lookups in the proxy. Do full authorization close to your data, in server components, route handlers, or server actions.\\n- **Matcher:** Without a `matcher`, the proxy runs on every request, including static assets. Exclude `/login` as shown above, or you'll get a redirect loop.\"}}],\"created\":1796872025,\"model\":\"claude-sonnet-5-5\",\"object\":\"chat.completion\",\"usage\":{\"completion_tokens\":780,\"prompt_tokens\":70,\"total_tokens\":850}}"
+    }
+  ],
+  "structuredContent": {
+    "id": "msg_011ChsJmHfK3NAuLme69kggx",
+    "choices": [
+      {
+        "finish_reason": "stop",
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "# Use `proxy.ts` in Next.js 16\n\nIn Next.js 16, the `middleware` file convention was renamed to **`proxy`**. Create `proxy.ts` (or `.js`) at the project root, or inside `src/` if you use that layout. It exports a function named **`proxy`**. A default export also works.\n\n```ts\n// proxy.ts\nimport { NextRequest, NextResponse } from 'next/server'\n\nexport function proxy(request: NextRequest) {\n  const session = request.cookies.get('session')?.value\n\n  if (!session) {\n    const loginUrl = new URL('/login', request.url)\n    loginUrl.searchParams.set('from', request.nextUrl.pathname)\n    return NextResponse.redirect(loginUrl)\n  }\n\n  return NextResponse.next()\n}\n\nexport const config = {\n  // Run on everything except login, API auth routes, and static assets\n  matcher: ['/((?!login|api/auth|_next/static|_next/image|favicon.ico).*)'],\n}\n```\n\n## Notes\n\n- **Name change:** `middleware.ts` with `export function middleware` still works in 16 but is deprecated. If you're migrating, run `npx @next/codemod@canary middleware-to-proxy .`.\n- **Runtime:** `proxy` runs on the Node.js runtime. The edge runtime isn't supported there.\n- **Keep checks optimistic:** Checking for a cookie, or verifying a signed token, is fine here. Don't do slow database lookups in the proxy. Do full authorization close to your data, in server components, route handlers, or server actions.\n- **Matcher:** Without a `matcher`, the proxy runs on every request, including static assets. Exclude `/login` as shown above, or you'll get a redirect loop."
+        }
+      }
+    ],
+    "created": 1796872025,
+    "model": "claude-sonnet-5-5",
+    "object": "chat.completion",
+    "usage": {
+      "completion_tokens": 780,
+      "prompt_tokens": 70,
+      "total_tokens": 850
+    }
+  },
+  "meta": {
+    "http_status": 200
+  }
+}

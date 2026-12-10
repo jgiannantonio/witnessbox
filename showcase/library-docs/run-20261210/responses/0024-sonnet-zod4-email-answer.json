@@ -1,0 +1,49 @@
+{
+  "tool": "POST https://api.anthropic.com/v1/chat/completions",
+  "args": {
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "max_tokens": 1500,
+      "messages": [
+        {
+          "role": "user",
+          "content": "In Zod 4, what's the recommended way to validate an email string? Is z.string().email() still fine to use?"
+        }
+      ]
+    }
+  },
+  "ok": true,
+  "isError": false,
+  "protocolError": null,
+  "elapsedMs": 7373,
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"id\":\"msg_011ChsJnqpMzagpAgCFXPGYD\",\"choices\":[{\"finish_reason\":\"stop\",\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"`z.string().email()` still works in Zod 4, but it's deprecated. The recommended form is the top-level `z.email()`:\\n\\n```ts\\nimport { z } from \\\"zod\\\";\\n\\nconst schema = z.email();\\n\\nschema.parse(\\\"user@example.com\\\"); // ok\\nschema.parse(\\\"not-an-email\\\");     // throws ZodError\\n```\\n\\nIn an object:\\n\\n```ts\\nconst User = z.object({\\n  email: z.email(),\\n});\\n```\\n\\nZod 4 moved the string format validators to top-level functions: `z.email()`, `z.uuid()`, `z.url()`, `z.ipv4()`, and so on. The method forms like `z.string().email()` remain for backward compatibility, but they're slated for removal in a future major version, so new code should use the top-level versions.\\n\\n## Custom error message\\n\\n```ts\\nz.email(\\\"Please enter a valid email address\\\");\\n// or\\nz.email({ error: \\\"Please enter a valid email address\\\" });\\n```\\n\\n## Custom regex\\n\\nZod 4's default email regex is fairly strict. If you want something different, pass a pattern. Zod exports a few common ones:\\n\\n```ts\\nz.email({ pattern: z.regexes.html5Email });\\nz.email({ pattern: z.regexes.rfc5322Email });\\nz.email({ pattern: z.regexes.unicodeEmail });\\n```\\n\\nYou can also pass your own `RegExp`.\\n\\nIf you're migrating an existing codebase, `z.string().email()` won't break, so you can update it gradually.\"}}],\"created\":1796872048,\"model\":\"claude-sonnet-5-5\",\"object\":\"chat.completion\",\"usage\":{\"completion_tokens\":989,\"prompt_tokens\":43,\"total_tokens\":1032}}"
+    }
+  ],
+  "structuredContent": {
+    "id": "msg_011ChsJnqpMzagpAgCFXPGYD",
+    "choices": [
+      {
+        "finish_reason": "stop",
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "`z.string().email()` still works in Zod 4, but it's deprecated. The recommended form is the top-level `z.email()`:\n\n```ts\nimport { z } from \"zod\";\n\nconst schema = z.email();\n\nschema.parse(\"user@example.com\"); // ok\nschema.parse(\"not-an-email\");     // throws ZodError\n```\n\nIn an object:\n\n```ts\nconst User = z.object({\n  email: z.email(),\n});\n```\n\nZod 4 moved the string format validators to top-level functions: `z.email()`, `z.uuid()`, `z.url()`, `z.ipv4()`, and so on. The method forms like `z.string().email()` remain for backward compatibility, but they're slated for removal in a future major version, so new code should use the top-level versions.\n\n## Custom error message\n\n```ts\nz.email(\"Please enter a valid email address\");\n// or\nz.email({ error: \"Please enter a valid email address\" });\n```\n\n## Custom regex\n\nZod 4's default email regex is fairly strict. If you want something different, pass a pattern. Zod exports a few common ones:\n\n```ts\nz.email({ pattern: z.regexes.html5Email });\nz.email({ pattern: z.regexes.rfc5322Email });\nz.email({ pattern: z.regexes.unicodeEmail });\n```\n\nYou can also pass your own `RegExp`.\n\nIf you're migrating an existing codebase, `z.string().email()` won't break, so you can update it gradually."
+        }
+      }
+    ],
+    "created": 1796872048,
+    "model": "claude-sonnet-5-5",
+    "object": "chat.completion",
+    "usage": {
+      "completion_tokens": 989,
+      "prompt_tokens": 43,
+      "total_tokens": 1032
+    }
+  },
+  "meta": {
+    "http_status": 200
+  }
+}

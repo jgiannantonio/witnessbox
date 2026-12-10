@@ -1,0 +1,21 @@
+id: vite-tsconfig-paths
+title: "Vite 8: tsconfig paths without a plugin"
+task: "In Vite 8, can I make imports resolve the `paths` aliases from my tsconfig.json without installing the vite-tsconfig-paths plugin? What is the config option?"
+calls:
+  - id: docs
+    tool: query-docs
+    args:
+      { libraryId: "/vitejs/vite", query: "Resolve tsconfig.json paths aliases without the vite-tsconfig-paths plugin" }
+checks:
+  - id: resolve-tsconfigpaths
+    fact: "Set resolve.tsconfigPaths to true (it defaults to false)."
+    source:
+      url: "https://vite.dev/config/shared-options"
+      as_of: "2026-12-10"
+      note: 'Section "resolve.tsconfigPaths": Type boolean, Default false.'
+    grader:
+      {
+        type: "regex",
+        pattern: "resolve\\.tsconfigPaths|resolve\\s*:\\s*\\{[^}]*\\btsconfigPaths\\s*:\\s*true",
+        call: "docs",
+      }

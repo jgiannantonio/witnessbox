@@ -1,0 +1,25 @@
+# Showcase: a public documentation MCP server vs a plain frontier model, same 12 cases.
+# See ../README.md for what was compared, how the cases were chosen, the result and its limits.
+name: library-docs
+cases: cases
+gate: context7
+# Every source was read on 2026-12-10. Flag any check older than 90 days when this suite is re-run.
+max_source_age_days: 90
+concurrency: 3
+targets:
+  - name: context7
+    label: Context7 MCP server, one scripted query-docs call per case (no model in the loop)
+    mcp:
+      http:
+        url: https://mcp.context7.com/mcp
+  - name: sonnet
+    label: claude-sonnet-5-5, no tools, no system prompt, via Anthropic's OpenAI-compatible endpoint
+    http:
+      url: https://api.anthropic.com/v1/chat/completions
+      headers: { Authorization: "Bearer ${ANTHROPIC_API_KEY}" }
+      body:
+        model: claude-sonnet-5-5
+        max_tokens: 1500
+        messages: [{ role: user, content: "{{task}}" }]
+      extract: $.choices[0].message.content
+      timeout_ms: 120000

@@ -1,0 +1,49 @@
+{
+  "tool": "POST https://api.anthropic.com/v1/chat/completions",
+  "args": {
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "max_tokens": 1500,
+      "messages": [
+        {
+          "role": "user",
+          "content": "In Next.js 16.5, how do I generate a bundle analysis report as part of my normal production build, without running a second compilation? Give me the exact command."
+        }
+      ]
+    }
+  },
+  "ok": true,
+  "isError": false,
+  "protocolError": null,
+  "elapsedMs": 7981,
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"id\":\"msg_011ChsJkS1qBcokqobEmSSic\",\"choices\":[{\"finish_reason\":\"stop\",\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"I can't confirm a built-in flag in Next.js 16.5 that adds a bundle analysis to `next build` in a single Turbopack compilation. I'm also not certain of the details of 16.5 specifically, so check the release notes and `next build --help` for your version.\\n\\n**Option 1: `@next/bundle-analyzer` (reports as part of the normal build)**\\n\\n```js\\n// next.config.js\\nconst withBundleAnalyzer = require('@next/bundle-analyzer')({\\n  enabled: process.env.ANALYZE === 'true',\\n})\\n\\nmodule.exports = withBundleAnalyzer({\\n  // your config\\n})\\n```\\n\\n```bash\\nANALYZE=true next build --webpack\\n```\\n\\nThis hooks into the webpack build, so the report is generated during the one compilation. It does not work with Turbopack, which is the default bundler in Next 16, so you need `--webpack`. That means you are analyzing the webpack output, which may differ from what Turbopack ships.\\n\\n**Option 2: Turbopack's analyzer (introduced in 16.1, experimental)**\\n\\n```bash\\nnext experimental-analyze\\n```\\n\\nThis is a separate command that does its own compilation. As far as I know, it isn't a flag you attach to `next build`. If you only want output files for CI, check `next experimental-analyze --help` for an `--output` option. It writes to `.next/diagnostics/analyze`.\\n\\nIf you need the analysis from the exact same Turbopack compilation that produces your deployable output, I don't know of a supported way to do that. If 16.5 added one, the docs for that version will have the exact flag.\"}}],\"created\":1796872016,\"model\":\"claude-sonnet-5-5\",\"object\":\"chat.completion\",\"usage\":{\"completion_tokens\":915,\"prompt_tokens\":56,\"total_tokens\":971}}"
+    }
+  ],
+  "structuredContent": {
+    "id": "msg_011ChsJkS1qBcokqobEmSSic",
+    "choices": [
+      {
+        "finish_reason": "stop",
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "I can't confirm a built-in flag in Next.js 16.5 that adds a bundle analysis to `next build` in a single Turbopack compilation. I'm also not certain of the details of 16.5 specifically, so check the release notes and `next build --help` for your version.\n\n**Option 1: `@next/bundle-analyzer` (reports as part of the normal build)**\n\n```js\n// next.config.js\nconst withBundleAnalyzer = require('@next/bundle-analyzer')({\n  enabled: process.env.ANALYZE === 'true',\n})\n\nmodule.exports = withBundleAnalyzer({\n  // your config\n})\n```\n\n```bash\nANALYZE=true next build --webpack\n```\n\nThis hooks into the webpack build, so the report is generated during the one compilation. It does not work with Turbopack, which is the default bundler in Next 16, so you need `--webpack`. That means you are analyzing the webpack output, which may differ from what Turbopack ships.\n\n**Option 2: Turbopack's analyzer (introduced in 16.1, experimental)**\n\n```bash\nnext experimental-analyze\n```\n\nThis is a separate command that does its own compilation. As far as I know, it isn't a flag you attach to `next build`. If you only want output files for CI, check `next experimental-analyze --help` for an `--output` option. It writes to `.next/diagnostics/analyze`.\n\nIf you need the analysis from the exact same Turbopack compilation that produces your deployable output, I don't know of a supported way to do that. If 16.5 added one, the docs for that version will have the exact flag."
+        }
+      }
+    ],
+    "created": 1796872016,
+    "model": "claude-sonnet-5-5",
+    "object": "chat.completion",
+    "usage": {
+      "completion_tokens": 915,
+      "prompt_tokens": 56,
+      "total_tokens": 971
+    }
+  },
+  "meta": {
+    "http_status": 200
+  }
+}

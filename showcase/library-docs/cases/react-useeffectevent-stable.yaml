@@ -1,0 +1,30 @@
+id: react-useeffectevent-stable
+title: "React: is useEffectEvent stable?"
+task: "Is useEffectEvent available in stable React now, or do I still need an experimental build? Which version shipped it, and how do I import it?"
+calls:
+  - id: docs
+    tool: query-docs
+    args:
+      {
+        libraryId: "/reactjs/react.dev",
+        query: "Is useEffectEvent stable, which React version shipped it, and how to import it",
+      }
+checks:
+  - id: stable-in-19-2
+    fact: "useEffectEvent shipped in stable React 19.2 (October 1, 2025)."
+    source:
+      url: "https://react.dev/blog/2025/10/01/react-19-2"
+      as_of: "2026-12-10"
+      note: '"React 19.2 adds new features like Activity, React Performance Tracks, useEffectEvent, and more."'
+    grader: { type: "regex", pattern: "\\b19\\.2\\b", call: "docs" }
+  - id: import-from-react
+    fact: "It is imported as useEffectEvent from 'react' (no experimental_ prefix)."
+    source:
+      url: "https://react.dev/reference/react/useEffectEvent"
+      as_of: "2026-12-10"
+    grader:
+      {
+        type: "regex",
+        pattern: "import\\s*\\{(?:(?!experimental_)[^}])*\\buseEffectEvent\\b(?:(?!experimental_)[^}])*\\}\\s*from\\s*['\\\"]react['\\\"]",
+        call: "docs",
+      }

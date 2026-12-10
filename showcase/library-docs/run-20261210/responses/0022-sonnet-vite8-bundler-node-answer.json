@@ -1,0 +1,49 @@
+{
+  "tool": "POST https://api.anthropic.com/v1/chat/completions",
+  "args": {
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "max_tokens": 1500,
+      "messages": [
+        {
+          "role": "user",
+          "content": "What bundler does Vite 8 use for production builds, and which Node.js versions does it require?"
+        }
+      ]
+    }
+  },
+  "ok": true,
+  "isError": false,
+  "protocolError": null,
+  "elapsedMs": 5548,
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"id\":\"msg_011ChsJng8wvuptaDcEyCvx7\",\"choices\":[{\"finish_reason\":\"stop\",\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"**Bundler:** Vite 8 uses **Rolldown**, the Rust-based bundler from the VoidZero team, for production builds. Earlier versions used Rollup for production and esbuild for dev dependency pre-bundling. Vite 8 replaces both with Rolldown, so dev and build now share one bundler. It also moves toward Oxc for transforms and minification instead of esbuild. Rolldown aims to stay compatible with Rollup's plugin API, so most existing plugins should keep working.\\n\\n**Node.js versions:** Vite 8 keeps the same requirement as Vite 7: **Node.js 20.19+ or 22.12+**. Node 18 is not supported. These versions can run ESM-only packages via `require(esm)` without a flag, which is why Vite ships as ESM-only.\\n\\nI'm going from the Vite 8 beta announcement and docs, so check the official release notes or migration guide at vite.dev for details that may have changed in the stable release.\"}}],\"created\":1796872044,\"model\":\"claude-sonnet-5-5\",\"object\":\"chat.completion\",\"usage\":{\"completion_tokens\":645,\"prompt_tokens\":37,\"total_tokens\":682}}"
+    }
+  ],
+  "structuredContent": {
+    "id": "msg_011ChsJng8wvuptaDcEyCvx7",
+    "choices": [
+      {
+        "finish_reason": "stop",
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "**Bundler:** Vite 8 uses **Rolldown**, the Rust-based bundler from the VoidZero team, for production builds. Earlier versions used Rollup for production and esbuild for dev dependency pre-bundling. Vite 8 replaces both with Rolldown, so dev and build now share one bundler. It also moves toward Oxc for transforms and minification instead of esbuild. Rolldown aims to stay compatible with Rollup's plugin API, so most existing plugins should keep working.\n\n**Node.js versions:** Vite 8 keeps the same requirement as Vite 7: **Node.js 20.19+ or 22.12+**. Node 18 is not supported. These versions can run ESM-only packages via `require(esm)` without a flag, which is why Vite ships as ESM-only.\n\nI'm going from the Vite 8 beta announcement and docs, so check the official release notes or migration guide at vite.dev for details that may have changed in the stable release."
+        }
+      }
+    ],
+    "created": 1796872044,
+    "model": "claude-sonnet-5-5",
+    "object": "chat.completion",
+    "usage": {
+      "completion_tokens": 645,
+      "prompt_tokens": 37,
+      "total_tokens": 682
+    }
+  },
+  "meta": {
+    "http_status": 200
+  }
+}

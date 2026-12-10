@@ -1,0 +1,49 @@
+{
+  "tool": "POST https://api.anthropic.com/v1/chat/completions",
+  "args": {
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "max_tokens": 1500,
+      "messages": [
+        {
+          "role": "user",
+          "content": "Is React's <ViewTransition> component stable yet, or still only in canary/experimental builds? Which React version made it stable, and how do I import it?"
+        }
+      ]
+    }
+  },
+  "ok": true,
+  "isError": false,
+  "protocolError": null,
+  "elapsedMs": 7806,
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"id\":\"msg_011ChsJmf3C9ot1aULrvd1hz\",\"choices\":[{\"finish_reason\":\"stop\",\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"**As far as I know, `<ViewTransition>` is not stable yet.** It's available only in React's Canary and Experimental release channels. It was not part of React 19.2, and I don't know of any stable release that includes it. My information may be out of date, so check the current React docs (the `<ViewTransition>` page shows a Canary badge if it's still unstable) and the release notes.\\n\\n## Installing a build that has it\\n\\n```bash\\nnpm install react@canary react-dom@canary\\n```\\n\\n## Importing it\\n\\n```js\\nimport { ViewTransition } from 'react';\\n```\\n\\nIn older experimental builds it was exported as `unstable_ViewTransition`, so you may see this in older examples:\\n\\n```js\\nimport { unstable_ViewTransition as ViewTransition } from 'react';\\n```\\n\\n## Basic usage\\n\\n```jsx\\nimport { ViewTransition, startTransition, useState } from 'react';\\n\\nfunction App() {\\n  const [page, setPage] = useState('home');\\n\\n  return (\\n    <>\\n      <button onClick={() => startTransition(() => setPage('about'))}>\\n        Go to About\\n      </button>\\n\\n      <ViewTransition>\\n        {page === 'home' ? <Home /> : <About />}\\n      </ViewTransition>\\n    </>\\n  );\\n}\\n```\\n\\nTransitions only activate for updates triggered by `startTransition`, `useDeferredValue`, or Suspense. Plain `setState` calls won't animate.\\n\\n## Next.js\\n\\nIf you're using the App Router, Next.js has an opt-in flag that uses React's canary build:\\n\\n```js\\n// next.config.js\\nmodule.exports = {\\n  experimental: { viewTransition: true },\\n};\\n```\\n\\nSince canary APIs can change, pin your versions if you use it in production.\"}}],\"created\":1796872032,\"model\":\"claude-sonnet-5-5\",\"object\":\"chat.completion\",\"usage\":{\"completion_tokens\":957,\"prompt_tokens\":55,\"total_tokens\":1012}}"
+    }
+  ],
+  "structuredContent": {
+    "id": "msg_011ChsJmf3C9ot1aULrvd1hz",
+    "choices": [
+      {
+        "finish_reason": "stop",
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "**As far as I know, `<ViewTransition>` is not stable yet.** It's available only in React's Canary and Experimental release channels. It was not part of React 19.2, and I don't know of any stable release that includes it. My information may be out of date, so check the current React docs (the `<ViewTransition>` page shows a Canary badge if it's still unstable) and the release notes.\n\n## Installing a build that has it\n\n```bash\nnpm install react@canary react-dom@canary\n```\n\n## Importing it\n\n```js\nimport { ViewTransition } from 'react';\n```\n\nIn older experimental builds it was exported as `unstable_ViewTransition`, so you may see this in older examples:\n\n```js\nimport { unstable_ViewTransition as ViewTransition } from 'react';\n```\n\n## Basic usage\n\n```jsx\nimport { ViewTransition, startTransition, useState } from 'react';\n\nfunction App() {\n  const [page, setPage] = useState('home');\n\n  return (\n    <>\n      <button onClick={() => startTransition(() => setPage('about'))}>\n        Go to About\n      </button>\n\n      <ViewTransition>\n        {page === 'home' ? <Home /> : <About />}\n      </ViewTransition>\n    </>\n  );\n}\n```\n\nTransitions only activate for updates triggered by `startTransition`, `useDeferredValue`, or Suspense. Plain `setState` calls won't animate.\n\n## Next.js\n\nIf you're using the App Router, Next.js has an opt-in flag that uses React's canary build:\n\n```js\n// next.config.js\nmodule.exports = {\n  experimental: { viewTransition: true },\n};\n```\n\nSince canary APIs can change, pin your versions if you use it in production."
+        }
+      }
+    ],
+    "created": 1796872032,
+    "model": "claude-sonnet-5-5",
+    "object": "chat.completion",
+    "usage": {
+      "completion_tokens": 957,
+      "prompt_tokens": 55,
+      "total_tokens": 1012
+    }
+  },
+  "meta": {
+    "http_status": 200
+  }
+}

@@ -22,6 +22,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `showcase/`: a real run of the Context7 MCP server against `claude-sonnet-5-5` (no tools) on 12
+  sourced cases about recent library changes, with the suite, scorecard, transcript and redacted
+  responses committed. Recorded run directories (`showcase/*/run-*`) are excluded from Biome so
+  they stay byte-for-byte as Witnessbox wrote them.
 - `ROADMAP.md`: what comes next (npm release, HTML scorecard, a showcase run, `witnessbox init`, a
   GitHub Action) and what is out of scope. Linked from the README.
 - `prepublishOnly` runs typecheck, lint, tests and build before `npm publish`.

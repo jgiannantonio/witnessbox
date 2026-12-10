@@ -1,0 +1,25 @@
+id: ts7-keep-ts6-api
+title: "TypeScript 7: keeping the TypeScript 6 API for tools"
+task: "We moved our repo to TypeScript 7, but typescript-eslint still needs to import the TypeScript 6 API. What does the TypeScript team recommend installing so both keep working?"
+calls:
+  - id: docs
+    tool: query-docs
+    args:
+      {
+        libraryId: "/microsoft/typescript",
+        query: "TypeScript 7 with tools like typescript-eslint that need the TypeScript 6 API: what to install",
+      }
+checks:
+  - id: typescript6-package
+    fact: "Install TypeScript 6 as @typescript/typescript6 under an npm alias."
+    source:
+      url: "https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/"
+      as_of: "2026-12-10"
+      note: "Recommends npm install -D typescript@npm:@typescript/typescript6, which leaves a tsc6 executable."
+    grader: { type: "contains", value: "@typescript/typescript6", call: "docs" }
+  - id: npm-alias
+    fact: 'The alias maps the typescript package name to it: typescript@npm:@typescript/typescript6 (or "typescript": "npm:@typescript/typescript6@^6.0.2").'
+    source:
+      url: "https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/"
+      as_of: "2026-12-10"
+    grader: { type: "regex", pattern: "npm:@typescript/typescript6", call: "docs" }

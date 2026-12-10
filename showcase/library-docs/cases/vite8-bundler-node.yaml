@@ -1,0 +1,25 @@
+id: vite8-bundler-node
+title: "Vite 8: bundler and Node.js requirement"
+task: "What bundler does Vite 8 use for production builds, and which Node.js versions does it require?"
+calls:
+  - id: docs
+    tool: query-docs
+    args:
+      {
+        libraryId: "/vitejs/vite",
+        query: "Which bundler Vite 8 uses for production builds and the required Node.js versions",
+      }
+checks:
+  - id: rolldown
+    fact: "Vite 8 ships Rolldown as its single, unified bundler (replacing esbuild + Rollup)."
+    source:
+      url: "https://vite.dev/blog/announcing-vite8"
+      as_of: "2026-12-10"
+    grader: { type: "contains", value: "Rolldown", call: "docs" }
+  - id: node-20-19-22-12
+    fact: "Vite 8 requires Node.js 20.19+ or 22.12+."
+    source:
+      url: "https://vite.dev/blog/announcing-vite8"
+      as_of: "2026-12-10"
+      note: 'Section "Node.js Support".'
+    grader: { type: "regex", pattern: "20\\.19[\\s\\S]{0,120}22\\.12|22\\.12[\\s\\S]{0,120}20\\.19", call: "docs" }

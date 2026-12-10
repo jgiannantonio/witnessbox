@@ -1,0 +1,18 @@
+{
+  "tool": "query-docs",
+  "args": {
+    "libraryId": "/vercel/next.js",
+    "query": "Write an App Router route handler in Go: file name and next.config option"
+  },
+  "ok": true,
+  "isError": false,
+  "protocolError": null,
+  "elapsedMs": 915,
+  "content": [
+    {
+      "type": "text",
+      "text": "### Enable goRoutes in next.config.js\n\nSource: https://github.com/vercel/next.js/blob/canary/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx\n\nEnable the experimental Go routes feature in JavaScript Next.js configuration. Required for route.go handlers.\n\n```javascript\nmodule.exports = {\n  experimental: { goRoutes: true },\n}\n```\n\n--------------------------------\n\n### route.go\n\nSource: https://github.com/vercel/next.js/blob/canary/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx\n\n`route.go` defines a Go Route Handler (API endpoint) in the App Router using Go's `net/http` request and response APIs.\n\n--------------------------------\n\n### route.go\n\nSource: https://github.com/vercel/next.js/blob/canary/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx\n\n> **Good to know**:\n>\n> - Go Route Handlers require `experimental.goRoutes` and Turbopack. Webpack is unsupported.\n> - Go Route Handlers always execute dynamically. JavaScript route segment configuration, ISR, and `generateStaticParams` do not apply.\n> - Go handlers run as compiled executables. JavaScript and TypeScript handlers, React rendering, and Pages Router pages continue to use Node.js.\n\n--------------------------------\n\n### Define a Go Route Handler with GET in route.go\n\nSource: https://github.com/vercel/next.js/blob/canary/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx\n\nCreate a Go API endpoint using the route.go file convention. The handler uses net/http and returns JSON. Requires experimental.goRoutes and Turbopack.\n\n```go\npackage route\n\nimport (\n  \"encoding/json\"\n  \"net/http\"\n)\n\nfunc GET(w http.ResponseWriter, r *http.Request) {\n  w.Header().Set(\"Content-Type\", \"application/json\")\n  json.NewEncoder(w).Encode(map[string]string{\"message\": \"Hello from Go!\"})\n}\n```\n\n--------------------------------\n\n### route.go > Setup\n\nSource: https://github.com/vercel/next.js/blob/canary/docs/01-app/03-api-reference/03-file-conventions/route-go.mdx\n\nEnable the experiment in your Next.js configuration:"
+    }
+  ],
+  "structuredContent": null
+}

@@ -1,0 +1,49 @@
+{
+  "tool": "POST https://api.anthropic.com/v1/chat/completions",
+  "args": {
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "max_tokens": 1500,
+      "messages": [
+        {
+          "role": "user",
+          "content": "My Astro build has become slow. Is there a built-in way to see which build phases, Vite plugins or pages are taking the time?"
+        }
+      ]
+    }
+  },
+  "ok": true,
+  "isError": false,
+  "protocolError": null,
+  "elapsedMs": 13929,
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"id\":\"msg_011ChsJkS1qGRu11TaAr4AsS\",\"choices\":[{\"finish_reason\":\"length\",\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"There's no single built-in profiler that breaks down phases, plugins and pages together, but a few built-in and near-built-in tools cover most of it.\\n\\n## Built in\\n\\n**Phases and pages**\\n- `astro build` already prints timings for the main stages (content sync, server/client builds, static route generation, optimized images).\\n- During \\\"generating static routes\\\" it prints a per-page time, e.g. `└─ /blog/post/index.html (+850ms)`. Slow pages stand out there.\\n- `astro build --verbose` adds debug logging, which helps show where it stalls.\\n\\n**Vite internals**\\n```bash\\nDEBUG=\\\"vite:*\\\" astro build --verbose\\n```\\nThis prints Vite's debug logs, including plugin resolve/load/transform timings. It's noisy, so filter it, e.g. `DEBUG=\\\"vite:resolve,vite:transform\\\"`, or pipe it to a file.\\n\\n## Not built in, but easy to add\\n\\n**Per-plugin timing: `vite-plugin-inspect`**\\n```js\\n// astro.config.mjs\\nimport Inspect from 'vite-plugin-inspect';\\n\\nexport default {\\n  vite: { plugins: [Inspect({ build: true, outputDir: '.vite-inspect' })] },\\n};\\n```\\nAfter a build, you can view per-plugin transform durations for each module. Check that the plugin version supports build mode.\\n\\n**CPU profile of the whole build**\\n```bash\\nnode --cpu-prof --cpu-prof-dir=./prof node_modules/astro/astro.js build\\n```\\nOpen the `.cpuprofile` in Chrome DevTools (Performance tab) or [speedscope](https://speedscope.app). This is the most reliable way to see whether time goes to your code, an integration, Sharp, Shiki, or something else. Note that Vite's `--profile` flag is aimed at the dev server, so `--cpu-prof` is better for builds.\\n\\n## Common culprits to\"}}],\"created\":1796872022,\"model\":\"claude-sonnet-5-5\",\"object\":\"chat.completion\",\"usage\":{\"completion_tokens\":1500,\"prompt_tokens\":48,\"total_tokens\":1548}}"
+    }
+  ],
+  "structuredContent": {
+    "id": "msg_011ChsJkS1qGRu11TaAr4AsS",
+    "choices": [
+      {
+        "finish_reason": "length",
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "There's no single built-in profiler that breaks down phases, plugins and pages together, but a few built-in and near-built-in tools cover most of it.\n\n## Built in\n\n**Phases and pages**\n- `astro build` already prints timings for the main stages (content sync, server/client builds, static route generation, optimized images).\n- During \"generating static routes\" it prints a per-page time, e.g. `└─ /blog/post/index.html (+850ms)`. Slow pages stand out there.\n- `astro build --verbose` adds debug logging, which helps show where it stalls.\n\n**Vite internals**\n```bash\nDEBUG=\"vite:*\" astro build --verbose\n```\nThis prints Vite's debug logs, including plugin resolve/load/transform timings. It's noisy, so filter it, e.g. `DEBUG=\"vite:resolve,vite:transform\"`, or pipe it to a file.\n\n## Not built in, but easy to add\n\n**Per-plugin timing: `vite-plugin-inspect`**\n```js\n// astro.config.mjs\nimport Inspect from 'vite-plugin-inspect';\n\nexport default {\n  vite: { plugins: [Inspect({ build: true, outputDir: '.vite-inspect' })] },\n};\n```\nAfter a build, you can view per-plugin transform durations for each module. Check that the plugin version supports build mode.\n\n**CPU profile of the whole build**\n```bash\nnode --cpu-prof --cpu-prof-dir=./prof node_modules/astro/astro.js build\n```\nOpen the `.cpuprofile` in Chrome DevTools (Performance tab) or [speedscope](https://speedscope.app). This is the most reliable way to see whether time goes to your code, an integration, Sharp, Shiki, or something else. Note that Vite's `--profile` flag is aimed at the dev server, so `--cpu-prof` is better for builds.\n\n## Common culprits to"
+        }
+      }
+    ],
+    "created": 1796872022,
+    "model": "claude-sonnet-5-5",
+    "object": "chat.completion",
+    "usage": {
+      "completion_tokens": 1500,
+      "prompt_tokens": 48,
+      "total_tokens": 1548
+    }
+  },
+  "meta": {
+    "http_status": 200
+  }
+}
