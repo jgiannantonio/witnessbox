@@ -14,8 +14,7 @@ OpenAI-compatible chat endpoints, decision models), any local command or script,
 answers. It has two runtime dependencies (the MCP SDK and `yaml`) and calls no model unless you
 point it at one.
 
-Status: 0.2.0, early. **Not yet published to npm.** Use it from a clone (below). Once published,
-`npx witnessbox ...` will work without cloning.
+Status: 0.2.0, early. On npm as [`witnessbox`](https://www.npmjs.com/package/witnessbox).
 
 ## Why
 
@@ -29,9 +28,15 @@ Status: 0.2.0, early. **Not yet published to npm.** Use it from a clone (below).
 - **Evidence before verdicts.** Every request and response is saved, redacted, before it is graded.
   Every pass and every fail traces back to a payload.
 
-## Quickstart (60 seconds, from a clone)
+## Quickstart (60 seconds)
 
 Requires Node 20 or newer.
+
+```sh
+npx witnessbox --help                      # nothing to install
+```
+
+The examples live in the repository. To run one:
 
 ```sh
 git clone https://github.com/jgiannantonio/witnessbox.git && cd witnessbox
@@ -559,7 +564,7 @@ GitHub Actions:
   with: { name: witnessbox-run, path: .witnessbox/run }
 ```
 
-Until the package is on npm, install Witnessbox from a clone or a git dependency in that job.
+Pin a version in CI (`npx witnessbox@0.2.0 run ...`) so a new release cannot change the gate.
 
 Against live HTTP targets, add `--concurrency 4` (or `concurrency: 4` in `witnessbox.yaml`) to put
 four cases to the product at once; the default is 1, one case at a time. A suite of 50 cases at 4 s
