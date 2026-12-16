@@ -4,7 +4,7 @@ Witnessbox stays small: one CLI that judges AI products by the facts their answe
 baseline. This page says what comes next and what is deliberately out of scope. Order can change when
 users ask for something; open an issue.
 
-## Where it stands (0.2.0)
+## Where it stands (0.3.0)
 
 - Targets: MCP servers (stdio and Streamable HTTP), HTTP APIs, local commands, and recorded answer
   files, scored side by side.
@@ -13,17 +13,16 @@ users ask for something; open an issue.
 - Output: a markdown scorecard, `scorecard.json`, a JSONL transcript and every saved, redacted
   response.
 - A CI gate fails only on new failures, or on a minimum pass rate.
-- On npm: `npx witnessbox`.
-- A committed showcase run: a documentation MCP server against a plain frontier model, in
-  [`showcase/`](showcase/README.md).
-
-## Shipped on main, not yet released
-
 - **HTML scorecard** (`--html`): one self-contained file with the target-by-target grid, each
   check's source and age, and links to the saved request and response behind every verdict.
 - **`witnessbox init`**: `init [dir]` with a target flag (`--command`, `--http`, `--stdio` or
   `--url`) writes a `witnessbox.yaml` that validates and one example case to replace. With no flag,
   in a terminal, it asks for the target type, how to reach it and an optional baseline.
+- Unknown keys in any suite file are errors, with a "did you mean" suggestion
+  (`--allow-unknown-keys` turns them into warnings).
+- On npm: `npx witnessbox`.
+- A committed showcase run: a documentation MCP server against a plain frontier model, in
+  [`showcase/`](showcase/README.md).
 
 ## Next
 

@@ -1,6 +1,6 @@
 {
 	"name": "witnessbox",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"description": "Put your product on the stand: evaluate MCP servers, HTTP APIs, chatbots, agents and decision models on real cases with sourced, dated facts, side by side with baselines.",
 	"license": "MIT",
 	"author": "John Giannantonio",

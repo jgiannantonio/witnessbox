@@ -14,7 +14,7 @@ OpenAI-compatible chat endpoints, decision models), any local command or script,
 answers. It has two runtime dependencies (the MCP SDK and `yaml`) and calls no model unless you
 point it at one.
 
-Status: 0.2.0, early. On npm as [`witnessbox`](https://www.npmjs.com/package/witnessbox).
+Status: 0.3.0, early. On npm as [`witnessbox`](https://www.npmjs.com/package/witnessbox).
 
 ## Why
 
@@ -581,7 +581,7 @@ GitHub Actions:
   with: { name: witnessbox-run, path: .witnessbox/run }
 ```
 
-Pin a version in CI (`npx witnessbox@0.2.0 run ...`) so a new release cannot change the gate.
+Pin a version in CI (`npx witnessbox@0.3.0 run ...`) so a new release cannot change the gate.
 
 Against live HTTP targets, add `--concurrency 4` (or `concurrency: 4` in `witnessbox.yaml`) to put
 four cases to the product at once; the default is 1, one case at a time. A suite of 50 cases at 4 s
