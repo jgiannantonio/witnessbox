@@ -21,14 +21,13 @@ users ask for something; open an issue.
 
 - **HTML scorecard** (`--html`): one self-contained file with the target-by-target grid, each
   check's source and age, and links to the saved request and response behind every verdict.
-- **`witnessbox init`, first slice**: `init [dir]` with a target flag (`--command`, `--http`,
-  `--stdio` or `--url`) writes a `witnessbox.yaml` that validates and one example case to replace.
+- **`witnessbox init`**: `init [dir]` with a target flag (`--command`, `--http`, `--stdio` or
+  `--url`) writes a `witnessbox.yaml` that validates and one example case to replace. With no flag,
+  in a terminal, it asks for the target type, how to reach it and an optional baseline.
 
 ## Next
 
-1. **`witnessbox init` questions**: with no target flag, ask a few questions (target type, how to
-   reach it, an optional baseline) instead of failing, then write the same files.
-2. **GitHub Action**: run a suite on every pull request, post the scorecard as a comment, and gate on
+1. **GitHub Action**: run a suite on every pull request, post the scorecard as a comment, and gate on
    new failures.
 
 ## Later, if people ask

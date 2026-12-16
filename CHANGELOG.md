@@ -28,7 +28,10 @@ All notable changes to this project are documented here. The format follows
   `cases/example.yaml`, a placeholder case (with a scripted tool call for MCP targets) to replace with
   a real question, fact and source. Commands keep running from the directory `init` was run in. It
   never overwrites a file and exits 2 if either exists. `--name` sets the suite name (default: the
-  directory's name).
+  directory's name). With no target flag, in a terminal, it asks for the target type and how to
+  reach it, then offers the same for a baseline (written as a second target, `baseline`; Enter skips
+  it). An answer that does not fit is asked again with the reason, three times at most. Without a
+  terminal (CI, a pipe) a missing target flag is still a usage error, so a script never hangs.
 - `witnessbox run --html` also writes `scorecard.html`: one self-contained page (no scripts, no
   external assets) with the target-by-target grid, each check's source and source age (stale ones
   marked), why a check failed, and links to the saved responses (request arguments and full response)

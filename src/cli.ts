@@ -14,6 +14,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
+import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { stringify as stringifyYaml } from "yaml";
@@ -24,7 +25,7 @@ import { httpJudgeFromConfig } from "./graders/http-judge.js";
 import { judgeFromEnv } from "./graders/llm-judge.js";
 import { renderHtml } from "./html.js";
 import { requestEnvNames } from "./http-request.js";
-import { configYaml, exampleCaseYaml, type InitTarget } from "./init.js";
+import { type Ask, askTargets, configYaml, exampleCaseYaml, type InitTarget, type TargetAnswer } from "./init.js";
 import { KeyReport } from "./keys.js";
 import { renderProbeMarkdown, runProbes } from "./probes.js";
 import { makeRedactor, secretsFromEnv } from "./redact.js";
@@ -46,7 +47,7 @@ Usage:
   witnessbox record [suite-dir] (--target <name> | [target]) --out <answers.yaml> [--label <text>] [--model <text>]
   witnessbox gate <scorecard.json> [--known-failures <file>] [--min-pass-rate <0..1>]
   witnessbox validate <suite-dir | witnessbox.yaml | case files/dirs...>
-  witnessbox init [dir] (--command "<cmd>" | --http <url> | --stdio "<cmd>" | --url <url>) [--name <name>]
+  witnessbox init [dir] [--command "<cmd>" | --http <url> | --stdio "<cmd>" | --url <url>] [--name <name>]
 
 Targets come from the suite's witnessbox.yaml (targets: mcp, http, command, file).
 A target flag replaces the suite's gated target for this run:
@@ -83,7 +84,8 @@ probe options:
   --out <dir>                where probe.json, probe.md and the transcript go
   --json                     print the report JSON instead of markdown
 
-init options (writes <dir>/witnessbox.yaml and <dir>/cases/example.yaml; never overwrites):
+init options (writes <dir>/witnessbox.yaml and <dir>/cases/example.yaml; never overwrites;
+with no target flag, on a terminal, asks for the target and an optional baseline):
   --http <url>               the product is an HTTP API (POST {"question": "{{task}}"})
   --command, --stdio, --url, --bearer-env, --header   as above
   --name <name>              suite name (default: the directory's name)
@@ -691,8 +693,63 @@ function cmdValidate(argv: string[]): number {
 	return 0;
 }
 
-/** Write a starter suite for one target. Refuses to overwrite, so it is safe to re-run. */
-function cmdInit(argv: string[]): number {
+/** The target an init flag names: `--command`, `--http`, `--stdio` or `--url` (with its options). */
+function initTarget(values: Values, dir: string): InitTarget {
+	const http = values["http"] as string | undefined;
+	if (http !== undefined) {
+		if (!/^https?:\/\/./.test(http)) throw new UsageError(`--http needs an http(s) URL, got ${http}`);
+		return { kind: "http", url: http };
+	}
+	if (values["url"] !== undefined) {
+		const server = mcpFromFlags(values) as Extract<ServerSpec, { kind: "http" }> | null;
+		if (!server) throw new UsageError("--url needs a URL");
+		return {
+			kind: "mcp-http",
+			url: server.url,
+			...(server.bearerEnv ? { bearerEnv: server.bearerEnv } : {}),
+			...(server.headers ? { headers: server.headers } : {}),
+		};
+	}
+	const kind = values["command"] !== undefined ? "command" : "stdio";
+	const cmd = splitCommand((values["command"] ?? values["stdio"]) as string);
+	if (!cmd[0]) throw new UsageError(`--${kind} needs a command`);
+	// The command runs from the directory init was run in, written relative to the suite.
+	const cwd = relative(dir, process.cwd());
+	return { kind, argv: cmd, ...(cwd ? { cwd } : {}) };
+}
+
+/** Questions asked on the terminal: the target type, how to reach it, an optional baseline. */
+interface Questions {
+	ask: Ask;
+	close(): void;
+}
+
+function terminalQuestions(): Questions {
+	const rl = createInterface({ input: process.stdin, output: process.stdout });
+	const stop = new AbortController();
+	rl.on("close", () => stop.abort());
+	rl.on("SIGINT", () => rl.close());
+	return {
+		ask: async (question) => {
+			try {
+				return await rl.question(question, { signal: stop.signal });
+			} catch (err) {
+				if (stop.signal.aborted) throw new UsageError("init stopped before the questions were answered");
+				throw err;
+			}
+		},
+		close: () => rl.close(),
+	};
+}
+
+/**
+ * Write a starter suite for one target, from a flag or, with no target flag on a terminal, from
+ * a few questions. Refuses to overwrite, so it is safe to re-run.
+ */
+export async function cmdInit(
+	argv: string[],
+	questions: (() => Questions) | null = process.stdin.isTTY ? terminalQuestions : null,
+): Promise<number> {
 	const { values, positionals } = parseArgs({
 		args: argv,
 		allowPositionals: true,
@@ -711,39 +768,33 @@ function cmdInit(argv: string[]): number {
 	if (positionals.length > 1) throw new UsageError("init takes one directory");
 	const dir = resolve(positionals[0] ?? ".");
 	const given = (["command", "http", "stdio", "url"] as const).filter((k) => values[k] !== undefined);
-	if (given.length !== 1)
+	if (given.length > 1 || (given.length === 0 && !questions))
 		throw new UsageError(
-			`init needs exactly one of --command, --http, --stdio, --url${given.length ? ` (got ${given.map((g) => `--${g}`).join(", ")})` : ""}`,
+			`init needs exactly one of --command, --http, --stdio, --url${given.length ? ` (got ${given.map((g) => `--${g}`).join(", ")})` : " (or run it in a terminal to answer a few questions)"}`,
 		);
 	if ((values["bearer-env"] !== undefined || values.header !== undefined) && values.url === undefined)
 		throw new UsageError("--bearer-env and --header go with --url (an MCP server over HTTP)");
-	let target: InitTarget;
-	if (values.http !== undefined) {
-		if (!/^https?:\/\/./.test(values.http)) throw new UsageError(`--http needs an http(s) URL, got ${values.http}`);
-		target = { kind: "http", url: values.http };
-	} else if (values.url !== undefined) {
-		const server = mcpFromFlags(values) as Extract<ServerSpec, { kind: "http" }>;
-		target = {
-			kind: "mcp-http",
-			url: server.url,
-			...(server.bearerEnv ? { bearerEnv: server.bearerEnv } : {}),
-			...(server.headers ? { headers: server.headers } : {}),
-		};
-	} else {
-		const kind = values.command !== undefined ? "command" : "stdio";
-		const cmd = splitCommand((values.command ?? values.stdio) as string);
-		if (!cmd[0]) throw new UsageError(`--${kind} needs a command`);
-		// The command runs from the directory init was run in, written relative to the suite.
-		const cwd = relative(dir, process.cwd());
-		target = { kind, argv: cmd, ...(cwd ? { cwd } : {}) };
-	}
-	const opts = { name: values.name ?? basename(dir), target, today: new Date().toISOString().slice(0, 10) };
-	const files = [
-		{ path: join(dir, "witnessbox.yaml"), text: configYaml(opts) },
-		{ path: join(dir, "cases", "example.yaml"), text: exampleCaseYaml(opts) },
-	];
-	const taken = files.filter((f) => existsSync(f.path)).map((f) => f.path);
+	const paths = { config: join(dir, "witnessbox.yaml"), example: join(dir, "cases", "example.yaml") };
+	const taken = Object.values(paths).filter((p) => existsSync(p));
 	if (taken.length) throw new UsageError(`init will not overwrite ${taken.join(" or ")}`);
+
+	let chosen: { target: InitTarget; baseline?: InitTarget };
+	if (given.length) chosen = { target: initTarget(values, dir) };
+	else {
+		const q = (questions as () => Questions)();
+		try {
+			const build = (a: TargetAnswer) =>
+				initTarget({ [a.flag]: a.value, ...(a.bearerEnv ? { "bearer-env": a.bearerEnv } : {}) }, dir);
+			chosen = await askTargets(q.ask, build, (line) => process.stdout.write(`${line}\n`));
+		} finally {
+			q.close();
+		}
+	}
+	const opts = { name: values.name ?? basename(dir), ...chosen, today: new Date().toISOString().slice(0, 10) };
+	const files = [
+		{ path: paths.config, text: configYaml(opts) },
+		{ path: paths.example, text: exampleCaseYaml(opts) },
+	];
 	mkdirSync(join(dir, "cases"), { recursive: true });
 	for (const f of files) writeFileSync(f.path, f.text);
 	const shown = relative(process.cwd(), dir) || ".";
@@ -777,7 +828,7 @@ export async function main(argv: string[]): Promise<number> {
 			case "validate":
 				return cmdValidate(rest);
 			case "init":
-				return cmdInit(rest);
+				return await cmdInit(rest);
 			case "--version":
 			case "-v":
 				process.stdout.write(`${VERSION}\n`);

@@ -7,10 +7,25 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { loadCases, loadConfig } from "../src/case.js";
-import { main } from "../src/cli.js";
+import { cmdInit, main } from "../src/cli.js";
 
 const AGENT = resolve(__dirname, "fixtures/agent.mjs");
 const tmp = () => mkdtempSync(join(tmpdir(), "wb-init-"));
+
+/** Answers typed in order; a question with no answer left fails the test. */
+function scripted(answers: string[]) {
+	const asked: string[] = [];
+	const questions = () => ({
+		ask: async (q: string) => {
+			asked.push(q);
+			const a = answers.shift();
+			if (a === undefined) throw new Error(`unexpected question: ${q}`);
+			return a;
+		},
+		close: () => {},
+	});
+	return { asked, questions };
+}
 
 async function capture(fn: () => Promise<number>): Promise<{ code: number; out: string; err: string }> {
 	let out = "";
@@ -107,9 +122,10 @@ describe("witnessbox init", () => {
 
 	it("needs exactly one target, and rejects flags that do not fit it", async () => {
 		const dir = tmp();
-		const none = await capture(() => main(["init", dir]));
-		expect(none.code).toBe(2);
-		expect(none.err).toContain("exactly one of --command, --http, --stdio, --url");
+		// No target flag and no terminal to ask on (CI, a pipe): a usage error, not a hang.
+		await expect(cmdInit([dir], null)).rejects.toThrow(
+			"exactly one of --command, --http, --stdio, --url (or run it in a terminal",
+		);
 		const two = await capture(() => main(["init", dir, "--command", "node a.mjs", "--http", "https://x.example"]));
 		expect(two.code).toBe(2);
 		expect(two.err).toContain("got --command, --http");
@@ -118,5 +134,69 @@ describe("witnessbox init", () => {
 		const notUrl = await capture(() => main(["init", dir, "--http", "api.example.com"]));
 		expect(notUrl.code).toBe(2);
 		expect(existsSync(join(dir, "witnessbox.yaml"))).toBe(false);
+	});
+
+	describe("with no target flag, asks", () => {
+		it("for the product and a baseline, then writes a suite that runs both", async () => {
+			const dir = tmp();
+			const { asked, questions } = scripted(["command", `node "${AGENT}"`, "1", `node "${AGENT}" --plain`]);
+			const init = await capture(() => cmdInit([dir], questions));
+			expect(init.code).toBe(0);
+			expect(asked).toHaveLength(4);
+			expect(init.out).toContain("What do you want to test?");
+
+			const cfg = loadConfig(join(dir, "witnessbox.yaml"));
+			expect(cfg.targets.map((t) => [t.name, t.kind])).toEqual([
+				["product", "command"],
+				["baseline", "command"],
+			]);
+			const b = cfg.targets[1];
+			if (b?.kind === "command") expect(b.argv).toEqual(["node", AGENT, "--plain"]);
+			const validate = await capture(() => main(["validate", dir]));
+			expect(validate.out).toContain("2 target(s): product (command), baseline (command)");
+			const run = await capture(() => main(["run", dir, "--out", join(dir, "run")]));
+			expect(run.code).toBe(0);
+		});
+
+		it("again, with the reason, after an answer that does not fit; Enter skips the baseline", async () => {
+			const dir = tmp();
+			const { questions } = scripted(["5", "HTTP", "api.example.com", "https://api.example.com/ask", ""]);
+			const init = await capture(() => cmdInit([dir], questions));
+			expect(init.code).toBe(0);
+			expect(init.out).toContain("answer 1-4 or one of command, http, stdio, url");
+			expect(init.out).toContain("needs an http(s) URL, got api.example.com");
+			const cfg = loadConfig(join(dir, "witnessbox.yaml"));
+			expect(cfg.targets).toHaveLength(1);
+			const t = cfg.targets[0];
+			expect(t?.kind === "http" && t.request.url).toBe("https://api.example.com/ask");
+		});
+
+		it("for an MCP server's token variable, and scripts a tool call when any target is MCP", async () => {
+			const dir = tmp();
+			const answers = ["url", "https://mcp.example.com/mcp", "MY_TOKEN", "command", "node plain.mjs"];
+			const { asked, questions } = scripted(answers);
+			expect((await capture(() => cmdInit([dir], questions))).code).toBe(0);
+			expect(asked[2]).toContain("bearer token");
+			const [p, b] = loadConfig(join(dir, "witnessbox.yaml")).targets;
+			expect(p?.kind === "mcp" && p.server).toMatchObject({ kind: "http", bearerEnv: "MY_TOKEN" });
+			expect(b?.kind).toBe("command");
+			expect(loadCases([join(dir, "cases")])[0]?.calls.map((x) => x.tool)).toEqual(["replace_with_a_tool"]);
+		});
+
+		it("three times at most, then stops without writing anything", async () => {
+			const dir = tmp();
+			const { questions } = scripted(["0", "web", "?"]);
+			await expect(capture(() => cmdInit([dir], questions))).rejects.toThrow("no usable answer after 3 tries");
+			expect(existsSync(join(dir, "witnessbox.yaml"))).toBe(false);
+			expect(existsSync(join(dir, "cases"))).toBe(false);
+		});
+
+		it("nothing when the suite already exists", async () => {
+			const dir = tmp();
+			writeFileSync(join(dir, "witnessbox.yaml"), "name: mine\n");
+			const { asked, questions } = scripted([]);
+			await expect(cmdInit([dir], questions)).rejects.toThrow("will not overwrite");
+			expect(asked).toEqual([]);
+		});
 	});
 });
