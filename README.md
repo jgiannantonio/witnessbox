@@ -117,7 +117,9 @@ npx witnessbox init evals --command "node my-agent.mjs"
 ```
 
 This writes `evals/witnessbox.yaml` with that target and `evals/cases/example.yaml`, a placeholder
-case to replace with a real question, fact and source. It never overwrites a file. Written by hand,
+case to replace with a real question, fact and source. It never overwrites a file. Run
+`npx witnessbox init evals` in a terminal without a target flag and it asks instead: the target type,
+how to reach it, and an optional baseline to score beside it. Written by hand,
 a suite looks like this:
 
 ```yaml
