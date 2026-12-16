@@ -8,11 +8,12 @@
  *   witnessbox record   save one target's answers to a file (a reproducible baseline)
  *   witnessbox gate     re-gate a saved scorecard.json
  *   witnessbox validate parse a suite (config, targets, cases) and report problems
+ *   witnessbox init     write a starter suite (witnessbox.yaml and one example case) for one target
  *
  * Exit codes: 0 pass, 1 fail (gate or probe), 2 usage or harness error, 3 blocked (no credential).
  */
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { stringify as stringifyYaml } from "yaml";
@@ -23,6 +24,7 @@ import { httpJudgeFromConfig } from "./graders/http-judge.js";
 import { judgeFromEnv } from "./graders/llm-judge.js";
 import { renderHtml } from "./html.js";
 import { requestEnvNames } from "./http-request.js";
+import { configYaml, exampleCaseYaml, type InitTarget } from "./init.js";
 import { KeyReport } from "./keys.js";
 import { renderProbeMarkdown, runProbes } from "./probes.js";
 import { makeRedactor, secretsFromEnv } from "./redact.js";
@@ -44,6 +46,7 @@ Usage:
   witnessbox record [suite-dir] (--target <name> | [target]) --out <answers.yaml> [--label <text>] [--model <text>]
   witnessbox gate <scorecard.json> [--known-failures <file>] [--min-pass-rate <0..1>]
   witnessbox validate <suite-dir | witnessbox.yaml | case files/dirs...>
+  witnessbox init [dir] (--command "<cmd>" | --http <url> | --stdio "<cmd>" | --url <url>) [--name <name>]
 
 Targets come from the suite's witnessbox.yaml (targets: mcp, http, command, file).
 A target flag replaces the suite's gated target for this run:
@@ -79,6 +82,11 @@ probe options:
   --max-tokens <n>           tools/list token budget (estimated as chars / 4)
   --out <dir>                where probe.json, probe.md and the transcript go
   --json                     print the report JSON instead of markdown
+
+init options (writes <dir>/witnessbox.yaml and <dir>/cases/example.yaml; never overwrites):
+  --http <url>               the product is an HTTP API (POST {"question": "{{task}}"})
+  --command, --stdio, --url, --bearer-env, --header   as above
+  --name <name>              suite name (default: the directory's name)
 
 Exit codes: 0 pass, 1 fail, 2 usage or harness error, 3 blocked (missing or rejected credential).
 `;
@@ -683,6 +691,70 @@ function cmdValidate(argv: string[]): number {
 	return 0;
 }
 
+/** Write a starter suite for one target. Refuses to overwrite, so it is safe to re-run. */
+function cmdInit(argv: string[]): number {
+	const { values, positionals } = parseArgs({
+		args: argv,
+		allowPositionals: true,
+		options: {
+			stdio: COMMON.stdio,
+			url: COMMON.url,
+			command: COMMON.command,
+			"bearer-env": COMMON["bearer-env"],
+			header: COMMON.header,
+			help: COMMON.help,
+			http: { type: "string" },
+			name: { type: "string" },
+		},
+	});
+	if (values.help) return help();
+	if (positionals.length > 1) throw new UsageError("init takes one directory");
+	const dir = resolve(positionals[0] ?? ".");
+	const given = (["command", "http", "stdio", "url"] as const).filter((k) => values[k] !== undefined);
+	if (given.length !== 1)
+		throw new UsageError(
+			`init needs exactly one of --command, --http, --stdio, --url${given.length ? ` (got ${given.map((g) => `--${g}`).join(", ")})` : ""}`,
+		);
+	if ((values["bearer-env"] !== undefined || values.header !== undefined) && values.url === undefined)
+		throw new UsageError("--bearer-env and --header go with --url (an MCP server over HTTP)");
+	let target: InitTarget;
+	if (values.http !== undefined) {
+		if (!/^https?:\/\/./.test(values.http)) throw new UsageError(`--http needs an http(s) URL, got ${values.http}`);
+		target = { kind: "http", url: values.http };
+	} else if (values.url !== undefined) {
+		const server = mcpFromFlags(values) as Extract<ServerSpec, { kind: "http" }>;
+		target = {
+			kind: "mcp-http",
+			url: server.url,
+			...(server.bearerEnv ? { bearerEnv: server.bearerEnv } : {}),
+			...(server.headers ? { headers: server.headers } : {}),
+		};
+	} else {
+		const kind = values.command !== undefined ? "command" : "stdio";
+		const cmd = splitCommand((values.command ?? values.stdio) as string);
+		if (!cmd[0]) throw new UsageError(`--${kind} needs a command`);
+		// The command runs from the directory init was run in, written relative to the suite.
+		const cwd = relative(dir, process.cwd());
+		target = { kind, argv: cmd, ...(cwd ? { cwd } : {}) };
+	}
+	const opts = { name: values.name ?? basename(dir), target, today: new Date().toISOString().slice(0, 10) };
+	const files = [
+		{ path: join(dir, "witnessbox.yaml"), text: configYaml(opts) },
+		{ path: join(dir, "cases", "example.yaml"), text: exampleCaseYaml(opts) },
+	];
+	const taken = files.filter((f) => existsSync(f.path)).map((f) => f.path);
+	if (taken.length) throw new UsageError(`init will not overwrite ${taken.join(" or ")}`);
+	mkdirSync(join(dir, "cases"), { recursive: true });
+	for (const f of files) writeFileSync(f.path, f.text);
+	const shown = relative(process.cwd(), dir) || ".";
+	process.stdout.write(
+		`Wrote ${files.map((f) => relative(process.cwd(), f.path)).join(" and ")}.\n` +
+			"Next: replace the example case with a real question, one fact and its source, then\n" +
+			`  witnessbox validate ${shown}\n  witnessbox run ${shown}\n`,
+	);
+	return 0;
+}
+
 function help(): number {
 	process.stdout.write(HELP);
 	return 0;
@@ -704,6 +776,8 @@ export async function main(argv: string[]): Promise<number> {
 				return cmdGate(rest);
 			case "validate":
 				return cmdValidate(rest);
+			case "init":
+				return cmdInit(rest);
 			case "--version":
 			case "-v":
 				process.stdout.write(`${VERSION}\n`);

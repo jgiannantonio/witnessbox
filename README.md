@@ -109,6 +109,17 @@ A suite is a directory that holds a `witnessbox.yaml` and a `cases/` folder. Lis
 targets get the same cases and the same checks. The gate judges one target: the one named in
 `gate:`, or the first target if `gate:` is not set.
 
+To start one, name your product with one of `--command`, `--http` (an HTTP API), `--stdio` or
+`--url` (an MCP server):
+
+```sh
+npx witnessbox init evals --command "node my-agent.mjs"
+```
+
+This writes `evals/witnessbox.yaml` with that target and `evals/cases/example.yaml`, a placeholder
+case to replace with a real question, fact and source. It never overwrites a file. Written by hand,
+a suite looks like this:
+
 ```yaml
 name: my-product
 cases: cases                 # a directory, or a list of files/directories

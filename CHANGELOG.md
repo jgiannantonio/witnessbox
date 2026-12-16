@@ -22,6 +22,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `witnessbox init [dir]` starts a suite: give the product as one of `--command "<cmd>"`,
+  `--http <url>` (an HTTP API), `--stdio "<cmd>"` or `--url <url>` (an MCP server, with optional
+  `--bearer-env` and `--header`), and it writes `witnessbox.yaml` with that target and
+  `cases/example.yaml`, a placeholder case (with a scripted tool call for MCP targets) to replace with
+  a real question, fact and source. Commands keep running from the directory `init` was run in. It
+  never overwrites a file and exits 2 if either exists. `--name` sets the suite name (default: the
+  directory's name).
 - `witnessbox run --html` also writes `scorecard.html`: one self-contained page (no scripts, no
   external assets) with the target-by-target grid, each check's source and source age (stale ones
   marked), why a check failed, and links to the saved responses (request arguments and full response)
