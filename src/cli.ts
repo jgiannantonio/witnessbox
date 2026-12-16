@@ -36,7 +36,7 @@ import { attemptsOf, createTarget } from "./targets/index.js";
 import { Transcript } from "./transcript.js";
 import type { ServerSpec, TargetSpec } from "./types.js";
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
 
 const HELP = `witnessbox ${VERSION}: put your product on the stand.
 

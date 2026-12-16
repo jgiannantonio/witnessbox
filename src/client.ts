@@ -17,7 +17,7 @@ import type { ServerSpec } from "./types.js";
 export { BlockedError };
 
 export const CLIENT_NAME = "witnessbox";
-export const CLIENT_VERSION = "0.2.0";
+export const CLIENT_VERSION = "0.3.0";
 export const DEFAULT_TIMEOUT_MS = 60_000;
 
 export interface ToolInfo {
