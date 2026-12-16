@@ -133,6 +133,12 @@ describe("witnessbox init", () => {
 		expect(bearer.code).toBe(2);
 		const notUrl = await capture(() => main(["init", dir, "--http", "api.example.com"]));
 		expect(notUrl.code).toBe(2);
+		const pasted = await capture(() =>
+			main(["init", dir, "--url", "https://mcp.example.com/mcp", "--bearer-env", "sk-live-abc123"]),
+		);
+		expect(pasted.code).toBe(2);
+		expect(pasted.err).toContain("not the token itself");
+		expect(pasted.err).not.toContain("sk-live-abc123");
 		expect(existsSync(join(dir, "witnessbox.yaml"))).toBe(false);
 	});
 
@@ -181,6 +187,20 @@ describe("witnessbox init", () => {
 			expect(p?.kind === "mcp" && p.server).toMatchObject({ kind: "http", bearerEnv: "MY_TOKEN" });
 			expect(b?.kind).toBe("command");
 			expect(loadCases([join(dir, "cases")])[0]?.calls.map((x) => x.tool)).toEqual(["replace_with_a_tool"]);
+		});
+
+		it("for a token variable's name again when the token itself is pasted, and never writes it", async () => {
+			const dir = tmp();
+			const secret = "ghp_x8Kq2pLm4Zr7Tn1Vw9Ys3Bc6Df0Gh5Jk";
+			const { questions } = scripted(["url", "https://mcp.example.com/mcp", secret, "MCP_TOKEN", ""]);
+			const init = await capture(() => cmdInit([dir], questions));
+			expect(init.code).toBe(0);
+			expect(init.out).toContain("not the token itself");
+			expect(init.out + init.err).not.toContain(secret);
+			const yaml = readFileSync(join(dir, "witnessbox.yaml"), "utf8");
+			expect(yaml).not.toContain(secret);
+			const [p] = loadConfig(join(dir, "witnessbox.yaml")).targets;
+			expect(p?.kind === "mcp" && p.server).toMatchObject({ kind: "http", bearerEnv: "MCP_TOKEN" });
 		});
 
 		it("three times at most, then stops without writing anything", async () => {

@@ -182,8 +182,13 @@ export async function askTargets(
 			return build(answer);
 		});
 		if (flag !== "url" || !answer) return target;
-		const bearerEnv = (await ask("Environment variable holding its bearer token (Enter for none): ")).trim();
-		return bearerEnv ? build({ ...answer, bearerEnv }) : target;
+		const reached = answer;
+		// Asked again on a bad answer like the others: pasting the token itself here would write it
+		// into witnessbox.yaml, so only a variable name is accepted (build() checks it).
+		return retry("Environment variable holding its bearer token (Enter for none): ", (a) => {
+			const bearerEnv = a.trim();
+			return bearerEnv ? build({ ...reached, bearerEnv }) : target;
+		});
 	}
 	say("What do you want to test?");
 	say(MENU);

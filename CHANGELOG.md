@@ -32,6 +32,8 @@ All notable changes to this project are documented here. The format follows
   reach it, then offers the same for a baseline (written as a second target, `baseline`; Enter skips
   it). An answer that does not fit is asked again with the reason, three times at most. Without a
   terminal (CI, a pipe) a missing target flag is still a usage error, so a script never hangs.
+  `--bearer-env` and the token question take a variable name in capitals (`MY_API_TOKEN`); a pasted
+  token is refused without being echoed, so it never lands in `witnessbox.yaml`.
 - `witnessbox run --html` also writes `scorecard.html`: one self-contained page (no scripts, no
   external assets) with the target-by-target grid, each check's source and source age (stale ones
   marked), why a check failed, and links to the saved responses (request arguments and full response)

@@ -693,6 +693,9 @@ function cmdValidate(argv: string[]): number {
 	return 0;
 }
 
+/** An environment variable name as init writes it: capitals, digits and `_`, not starting with a digit. */
+const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
+
 /** The target an init flag names: `--command`, `--http`, `--stdio` or `--url` (with its options). */
 function initTarget(values: Values, dir: string): InitTarget {
 	const http = values["http"] as string | undefined;
@@ -703,6 +706,12 @@ function initTarget(values: Values, dir: string): InitTarget {
 	if (values["url"] !== undefined) {
 		const server = mcpFromFlags(values) as Extract<ServerSpec, { kind: "http" }> | null;
 		if (!server) throw new UsageError("--url needs a URL");
+		// init writes this into witnessbox.yaml, so it must be a variable's name and never the token.
+		// The rejected value is not repeated in the message: it may be a secret.
+		if (server.bearerEnv !== undefined && !ENV_NAME.test(server.bearerEnv))
+			throw new UsageError(
+				"--bearer-env takes the name of an environment variable in capitals, such as MY_API_TOKEN, not the token itself",
+			);
 		return {
 			kind: "mcp-http",
 			url: server.url,
