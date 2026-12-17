@@ -583,6 +583,32 @@ GitHub Actions:
 
 Pin a version in CI (`npx witnessbox@0.3.0 run ...`) so a new release cannot change the gate.
 
+Or use the Witnessbox action, which runs the same command, appends the markdown scorecard to the
+job summary and fails the step on new failures:
+
+```yaml
+- uses: actions/setup-node@v4
+  with: { node-version: 22 }
+- uses: jgiannantonio/witnessbox@main   # pin a commit SHA in real use
+  id: witnessbox
+  with:
+    suite: evals/
+    known-failures: evals/known-failures.yaml
+    # min-pass-rate: "0.9"
+    # args: --gate-target product --concurrency 4
+  env:
+    API_TOKEN: ${{ secrets.API_TOKEN }}
+- uses: actions/upload-artifact@v4
+  if: always()
+  with: { name: witnessbox-run, path: .witnessbox/action-run }
+```
+
+Inputs: `suite` (default `.`), `known-failures`, `min-pass-rate`, `args` (extra `run` flags, split
+on spaces), `out` (default `.witnessbox/action-run`) and `version` (the npm version it runs,
+default the current release). Outputs: `verdict` (`pass`, `fail`, `error` or `blocked`),
+`exit-code` and `scorecard` (the path to `scorecard.md`). The action does not post a pull request
+comment yet; that is next on the [roadmap](ROADMAP.md).
+
 Against live HTTP targets, add `--concurrency 4` (or `concurrency: 4` in `witnessbox.yaml`) to put
 four cases to the product at once; the default is 1, one case at a time. A suite of 50 cases at 4 s
 a request is 200 s serially and about 50 s at 4.

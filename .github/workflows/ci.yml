@@ -26,3 +26,43 @@ jobs:
       - run: npm run lint
       - run: npm run build
       - run: npm test
+
+  action:
+    # Runs action.yml from this checkout against the offline example, with the CLI built here.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Known failures accepted, so the gate passes
+        id: pass
+        uses: ./
+        with:
+          suite: examples/library-hours
+          known-failures: examples/library-hours/known-failures.yaml
+          cli: dist/cli.js
+          out: .witnessbox/action-pass
+      - name: Same suite without them, so the gate fails
+        id: fail
+        continue-on-error: true
+        uses: ./
+        with:
+          suite: examples/library-hours
+          cli: dist/cli.js
+          out: .witnessbox/action-fail
+      - name: Check verdicts and outputs
+        env:
+          PASS_VERDICT: ${{ steps.pass.outputs.verdict }}
+          PASS_SCORECARD: ${{ steps.pass.outputs.scorecard }}
+          FAIL_VERDICT: ${{ steps.fail.outputs.verdict }}
+          FAIL_CODE: ${{ steps.fail.outputs.exit-code }}
+          FAIL_OUTCOME: ${{ steps.fail.outcome }}
+        run: |
+          test "$PASS_VERDICT" = pass
+          test -f "$PASS_SCORECARD"
+          test "$FAIL_VERDICT" = fail
+          test "$FAIL_CODE" = 1
+          test "$FAIL_OUTCOME" = failure

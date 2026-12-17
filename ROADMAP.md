@@ -27,7 +27,8 @@ users ask for something; open an issue.
 ## Next
 
 1. **GitHub Action**: run a suite on every pull request, post the scorecard as a comment, and gate on
-   new failures.
+   new failures. Done so far: `action.yml` runs a suite, writes the scorecard to the job summary and
+   gates on new failures. Still to do: the pull request comment.
 
 ## Later, if people ask
 
