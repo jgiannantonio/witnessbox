@@ -1,0 +1,99 @@
+name: Witnessbox
+description: Run a Witnessbox suite, write the scorecard to the job summary, and fail the step on new failures.
+author: John Giannantonio
+branding:
+  icon: check-square
+  color: gray-dark
+
+inputs:
+  suite:
+    description: Suite directory or witnessbox.yaml to run.
+    required: false
+    default: "."
+  known-failures:
+    description: Known-failures file. Only failures not in it fail the step.
+    required: false
+    default: ""
+  min-pass-rate:
+    description: Gate on a pass rate between 0 and 1 instead of zero new failures.
+    required: false
+    default: ""
+  args:
+    description: >-
+      Extra arguments for `witnessbox run`, split on spaces (no quoting), for example
+      "--gate-target product --concurrency 4".
+    required: false
+    default: ""
+  out:
+    description: Run directory. Upload it as an artifact to keep the saved responses.
+    required: false
+    default: .witnessbox/action-run
+  version:
+    description: Witnessbox version to run from npm. Pin it so a new release cannot change the gate.
+    required: false
+    default: 0.3.0
+  cli:
+    description: Path to a built dist/cli.js to run instead of the npm package (used by Witnessbox's own CI).
+    required: false
+    default: ""
+
+outputs:
+  verdict:
+    description: pass, fail, error or blocked.
+    value: ${{ steps.run.outputs.verdict }}
+  exit-code:
+    description: "Witnessbox's exit code: 0 pass, 1 fail, 2 error, 3 blocked."
+    value: ${{ steps.run.outputs.exit-code }}
+  scorecard:
+    description: Path to scorecard.md, or empty if the run stopped before writing one.
+    value: ${{ steps.run.outputs.scorecard }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      env:
+        WB_SUITE: ${{ inputs.suite }}
+        WB_KNOWN_FAILURES: ${{ inputs.known-failures }}
+        WB_MIN_PASS_RATE: ${{ inputs.min-pass-rate }}
+        WB_ARGS: ${{ inputs.args }}
+        WB_OUT: ${{ inputs.out }}
+        WB_VERSION: ${{ inputs.version }}
+        WB_CLI: ${{ inputs.cli }}
+      # Inputs reach the script only as environment variables, never pasted into it.
+      run: |
+        set -u
+        args=(run "$WB_SUITE" --out "$WB_OUT")
+        if [ -n "$WB_KNOWN_FAILURES" ]; then args+=(--known-failures "$WB_KNOWN_FAILURES"); fi
+        if [ -n "$WB_MIN_PASS_RATE" ]; then args+=(--min-pass-rate "$WB_MIN_PASS_RATE"); fi
+        extra=()
+        if [ -n "$WB_ARGS" ]; then read -r -a extra <<< "$WB_ARGS"; fi
+        if [ -n "$WB_CLI" ]; then cmd=(node "$WB_CLI"); else cmd=(npx --yes "witnessbox@$WB_VERSION"); fi
+        md="$WB_OUT/scorecard.md"
+        # A scorecard left by an earlier run must not be reported as this run's.
+        rm -f "$md" "$WB_OUT/scorecard.json"
+        code=0
+        "${cmd[@]}" "${args[@]}" ${extra[@]+"${extra[@]}"} || code=$?
+        case "$code" in
+          0) verdict=pass ;;
+          1) verdict=fail ;;
+          3) verdict=blocked ;;
+          *) verdict=error ;;
+        esac
+        if [ -f "$md" ]; then scorecard="$md"; else scorecard=""; fi
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+          if [ -n "$scorecard" ]; then
+            cat "$scorecard" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Witnessbox stopped with exit $code ($verdict) before writing a scorecard. See the step log." >> "$GITHUB_STEP_SUMMARY"
+          fi
+        fi
+        if [ -n "${GITHUB_OUTPUT:-}" ]; then
+          {
+            echo "verdict=$verdict"
+            echo "exit-code=$code"
+            echo "scorecard=$scorecard"
+          } >> "$GITHUB_OUTPUT"
+        fi
+        exit "$code"
