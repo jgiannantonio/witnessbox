@@ -3,7 +3,7 @@
  * against the offline library-hours example, the way the composite step runs it on a runner.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -29,7 +29,7 @@ interface Action {
 const action = parse(readFileSync(join(ROOT, "action.yml"), "utf8")) as Action;
 const step = action.runs.steps.find((s) => s.id === "run") as ActionStep;
 
-function runAction(inputs: Record<string, string>) {
+function runAction(inputs: Record<string, string>, extraEnv: Record<string, string> = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "wb-action-"));
 	const summary = join(dir, "summary.md");
 	const output = join(dir, "output.txt");
@@ -40,6 +40,7 @@ function runAction(inputs: Record<string, string>) {
 		HOME: process.env.HOME ?? dir,
 		GITHUB_STEP_SUMMARY: summary,
 		GITHUB_OUTPUT: output,
+		...extraEnv,
 	};
 	// Map each input to its WB_* variable the way the step's env: block does.
 	for (const [name, expr] of Object.entries(step.env ?? {})) {
@@ -53,8 +54,54 @@ function runAction(inputs: Record<string, string>) {
 			.filter(Boolean)
 			.map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
 	);
-	return { code: r.status, summary: readFileSync(summary, "utf8"), outputs, dir };
+	return { code: r.status, stdout: r.stdout, summary: readFileSync(summary, "utf8"), outputs, dir };
 }
+
+/**
+ * A stand-in `gh` on PATH: logs each call, keeps the body file it was given, prints FAKE_GH_LIST for
+ * the comment listing, and fails every call when FAKE_GH_FAIL is set.
+ */
+function fakeGh(opts: { list?: string; fail?: boolean } = {}) {
+	const dir = mkdtempSync(join(tmpdir(), "wb-fake-gh-"));
+	const log = join(dir, "calls.log");
+	const bodyCopy = join(dir, "body.md");
+	writeFileSync(
+		join(dir, "gh"),
+		[
+			"#!/usr/bin/env bash",
+			'echo "token=$GH_TOKEN $*" >> "$FAKE_GH_LOG"',
+			'for a in "$@"; do case "$a" in body=@*) cp "${a#body=@}" "$FAKE_GH_BODY" ;; esac; done',
+			'if [ -n "${FAKE_GH_FAIL:-}" ]; then echo "HTTP 403: Resource not accessible by integration" >&2; exit 1; fi',
+			'case "$*" in *"-X "*) echo "{}" ;; *) printf "%s" "${FAKE_GH_LIST:-}" ;; esac',
+			"",
+		].join("\n"),
+	);
+	chmodSync(join(dir, "gh"), 0o755);
+	const env: Record<string, string> = {
+		PATH: `${dir}:${process.env.PATH ?? ""}`,
+		FAKE_GH_LOG: log,
+		FAKE_GH_BODY: bodyCopy,
+		FAKE_GH_LIST: opts.list ?? "",
+		GITHUB_REPOSITORY: "octo/widgets",
+	};
+	if (opts.fail) env.FAKE_GH_FAIL = "1";
+	const calls = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : []);
+	const body = () => readFileSync(bodyCopy, "utf8");
+	return { env, calls, body };
+}
+
+function eventFile(payload: object) {
+	const file = join(mkdtempSync(join(tmpdir(), "wb-event-")), "event.json");
+	writeFileSync(file, JSON.stringify(payload));
+	return file;
+}
+
+const PASSING = () => ({
+	suite: EXAMPLE,
+	"known-failures": join(EXAMPLE, "known-failures.yaml"),
+	out: join(mkdtempSync(join(tmpdir(), "wb-action-out-")), "run"),
+	cli: CLI,
+});
 
 describe("action.yml", () => {
 	it("is a composite action whose default version is this release", () => {
@@ -102,5 +149,79 @@ describe("action.yml", () => {
 		expect(r.code).toBe(2);
 		expect(r.outputs).toEqual({ verdict: "error", "exit-code": "2", scorecard: "" });
 		expect(r.summary).toContain("stopped with exit 2 (error) before writing a scorecard");
+	});
+
+	describe("comment", () => {
+		const pr = () => eventFile({ pull_request: { number: 7 } });
+
+		it("is off by default: no gh call even on a pull request", () => {
+			const gh = fakeGh();
+			const r = runAction(PASSING(), { ...gh.env, GITHUB_EVENT_PATH: pr() });
+			expect(action.inputs.comment?.default).toBe("false");
+			expect(r.code).toBe(0);
+			expect(gh.calls()).toEqual([]);
+		});
+
+		it("posts the scorecard on the pull request with the given token", () => {
+			const gh = fakeGh();
+			const inputs = { ...PASSING(), comment: "true", "github-token": "tok-123" };
+			const r = runAction(inputs, { ...gh.env, GITHUB_EVENT_PATH: pr() });
+			expect(r.code).toBe(0);
+			const calls = gh.calls();
+			expect(calls).toHaveLength(2);
+			expect(calls[0]).toContain("token=tok-123 api --paginate repos/octo/widgets/issues/7/comments");
+			expect(calls[1]).toContain("token=tok-123 api -X POST repos/octo/widgets/issues/7/comments");
+			const body = gh.body();
+			expect(body.split("\n")[0]).toBe(`<!-- witnessbox-scorecard: ${EXAMPLE} -->`);
+			expect(body).toContain("Gate: PASS");
+			expect(body.slice(body.indexOf("\n") + 1)).toBe(readFileSync(join(inputs.out, "scorecard.md"), "utf8"));
+		});
+
+		it("edits its earlier comment for the same suite instead of adding another", () => {
+			const list = `11\tLooks good to me\n42\t<!-- witnessbox-scorecard: ${EXAMPLE} -->\n43\t<!-- witnessbox-scorecard: other/suite -->\n`;
+			const gh = fakeGh({ list });
+			const r = runAction(
+				{ ...PASSING(), comment: "true", "github-token": "tok" },
+				{ ...gh.env, GITHUB_EVENT_PATH: pr() },
+			);
+			expect(r.code).toBe(0);
+			expect(gh.calls()[1]).toContain("api -X PATCH repos/octo/widgets/issues/comments/42");
+		});
+
+		it("keeps the gate's exit code and only warns when the comment cannot be posted", () => {
+			const gh = fakeGh({ fail: true });
+			const out = join(mkdtempSync(join(tmpdir(), "wb-action-out-")), "run");
+			const r = runAction(
+				{ suite: EXAMPLE, out, cli: CLI, comment: "true", "github-token": "tok" },
+				{ ...gh.env, GITHUB_EVENT_PATH: pr() },
+			);
+			expect(r.code).toBe(1);
+			expect(r.outputs.verdict).toBe("fail");
+			expect(r.stdout).toContain("::warning::Witnessbox: could not post the scorecard comment on pull request #7");
+			expect(gh.body()).toContain("Gate: FAIL");
+		});
+
+		it("explains a run that stopped before writing a scorecard", () => {
+			const gh = fakeGh();
+			const out = join(mkdtempSync(join(tmpdir(), "wb-action-out-")), "run");
+			const r = runAction(
+				{ suite: join(EXAMPLE, "no-such-suite"), out, cli: CLI, comment: "true", "github-token": "tok" },
+				{ ...gh.env, GITHUB_EVENT_PATH: pr() },
+			);
+			expect(r.code).toBe(2);
+			expect(gh.body()).toContain("Witnessbox stopped with exit 2 (error) before writing a scorecard");
+		});
+
+		it("only notes it outside a pull request", () => {
+			const gh = fakeGh();
+			const push = eventFile({ ref: "refs/heads/main" });
+			const r = runAction(
+				{ ...PASSING(), comment: "true", "github-token": "tok" },
+				{ ...gh.env, GITHUB_EVENT_PATH: push },
+			);
+			expect(r.code).toBe(0);
+			expect(r.stdout).toContain("::notice::Witnessbox: comment is on, but this run is not for a pull request");
+			expect(gh.calls()).toEqual([]);
+		});
 	});
 });
