@@ -36,6 +36,7 @@ inputs:
     description: >-
       "true" to also post the scorecard as a pull request comment, edited in place on later runs.
       Needs `pull-requests: write`. Outside a pull request, or if posting fails, it only warns.
+      Any other value than "true", "false" or empty is an error (exit 2) and nothing is run.
     required: false
     default: "false"
   github-token:
@@ -76,6 +77,20 @@ runs:
       # Inputs reach the script only as environment variables, never pasted into it.
       run: |
         set -u
+        # A typo such as "True" or "yes" must not silently turn the comment off: refuse it before running.
+        case "$WB_COMMENT" in
+          true | false | "") ;;
+          *)
+            echo "::error::Witnessbox: the comment input must be \"true\" or \"false\", not \"$WB_COMMENT\". Nothing was run."
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              echo "Witnessbox did not run: the comment input must be \"true\" or \"false\"." >> "$GITHUB_STEP_SUMMARY"
+            fi
+            if [ -n "${GITHUB_OUTPUT:-}" ]; then
+              printf 'verdict=error\nexit-code=2\nscorecard=\n' >> "$GITHUB_OUTPUT"
+            fi
+            exit 2
+            ;;
+        esac
         args=(run "$WB_SUITE" --out "$WB_OUT")
         if [ -n "$WB_KNOWN_FAILURES" ]; then args+=(--known-failures "$WB_KNOWN_FAILURES"); fi
         if [ -n "$WB_MIN_PASS_RATE" ]; then args+=(--min-pass-rate "$WB_MIN_PASS_RATE"); fi

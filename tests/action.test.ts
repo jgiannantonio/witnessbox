@@ -212,6 +212,26 @@ describe("action.yml", () => {
 			expect(gh.body()).toContain("Witnessbox stopped with exit 2 (error) before writing a scorecard");
 		});
 
+		it.each(["True", "yes", "1"])("refuses %j before running anything: a typo must not turn it off", (value) => {
+			const gh = fakeGh();
+			const inputs = { ...PASSING(), comment: value, "github-token": "tok" };
+			const r = runAction(inputs, { ...gh.env, GITHUB_EVENT_PATH: pr() });
+			expect(r.code).toBe(2);
+			expect(r.outputs).toEqual({ verdict: "error", "exit-code": "2", scorecard: "" });
+			expect(r.stdout).toContain(`::error::Witnessbox: the comment input must be "true" or "false", not "${value}"`);
+			expect(r.summary).toContain("Witnessbox did not run: the comment input must be");
+			expect(existsSync(inputs.out)).toBe(false);
+			expect(gh.calls()).toEqual([]);
+		});
+
+		it.each(["false", ""])("treats %j as off", (value) => {
+			const gh = fakeGh();
+			const r = runAction({ ...PASSING(), comment: value }, { ...gh.env, GITHUB_EVENT_PATH: pr() });
+			expect(r.code).toBe(0);
+			expect(r.outputs.verdict).toBe("pass");
+			expect(gh.calls()).toEqual([]);
+		});
+
 		it("only notes it outside a pull request", () => {
 			const gh = fakeGh();
 			const push = eventFile({ ref: "refs/heads/main" });
