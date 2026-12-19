@@ -606,8 +606,24 @@ job summary and fails the step on new failures:
 Inputs: `suite` (default `.`), `known-failures`, `min-pass-rate`, `args` (extra `run` flags, split
 on spaces), `out` (default `.witnessbox/action-run`) and `version` (the npm version it runs,
 default the current release). Outputs: `verdict` (`pass`, `fail`, `error` or `blocked`),
-`exit-code` and `scorecard` (the path to `scorecard.md`). The action does not post a pull request
-comment yet; that is next on the [roadmap](ROADMAP.md).
+`exit-code` and `scorecard` (the path to `scorecard.md`).
+
+To also post the scorecard on the pull request, set `comment: "true"` and give the job permission
+to write pull request comments. The action keeps one comment per suite and edits it on each new
+push instead of adding another. It posts with `github-token` (default the job's `GITHUB_TOKEN`)
+through the `gh` CLI, which GitHub-hosted runners include. If the comment cannot be posted, for
+example from a fork's read-only token, the step logs a warning and the gate's result stands.
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: write
+# ...
+- uses: jgiannantonio/witnessbox@main   # pin a commit SHA in real use
+  with:
+    suite: evals/
+    comment: "true"
+```
 
 Against live HTTP targets, add `--concurrency 4` (or `concurrency: 4` in `witnessbox.yaml`) to put
 four cases to the product at once; the default is 1, one case at a time. A suite of 50 cases at 4 s

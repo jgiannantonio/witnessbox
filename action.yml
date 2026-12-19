@@ -32,6 +32,16 @@ inputs:
     description: Witnessbox version to run from npm. Pin it so a new release cannot change the gate.
     required: false
     default: 0.3.0
+  comment:
+    description: >-
+      "true" to also post the scorecard as a pull request comment, edited in place on later runs.
+      Needs `pull-requests: write`. Outside a pull request, or if posting fails, it only warns.
+    required: false
+    default: "false"
+  github-token:
+    description: Token used to post the pull request comment.
+    required: false
+    default: ${{ github.token }}
   cli:
     description: Path to a built dist/cli.js to run instead of the npm package (used by Witnessbox's own CI).
     required: false
@@ -60,6 +70,8 @@ runs:
         WB_ARGS: ${{ inputs.args }}
         WB_OUT: ${{ inputs.out }}
         WB_VERSION: ${{ inputs.version }}
+        WB_COMMENT: ${{ inputs.comment }}
+        WB_GITHUB_TOKEN: ${{ inputs.github-token }}
         WB_CLI: ${{ inputs.cli }}
       # Inputs reach the script only as environment variables, never pasted into it.
       run: |
@@ -87,6 +99,41 @@ runs:
             cat "$scorecard" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "Witnessbox stopped with exit $code ($verdict) before writing a scorecard. See the step log." >> "$GITHUB_STEP_SUMMARY"
+          fi
+        fi
+        if [ "$WB_COMMENT" = "true" ]; then
+          pr=""
+          if [ -n "${GITHUB_EVENT_PATH:-}" ] && [ -f "$GITHUB_EVENT_PATH" ]; then
+            pr=$(node -e 'const e = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.stdout.write(String(e.pull_request?.number ?? ""))' "$GITHUB_EVENT_PATH") || pr=""
+          fi
+          if [ -z "$pr" ]; then
+            echo "::notice::Witnessbox: comment is on, but this run is not for a pull request, so no comment was posted."
+          else
+            # One comment per suite per pull request, found again by its first line and edited in place.
+            marker="<!-- witnessbox-scorecard: ${WB_SUITE//--/-} -->"
+            body="$WB_OUT/pr-comment.md"
+            mkdir -p "$WB_OUT"
+            node -e '
+              const fs = require("fs");
+              const [marker, src, dst, fallback] = process.argv.slice(1);
+              const max = 60000; // GitHub rejects comment bodies over 65536 characters.
+              let text = src ? fs.readFileSync(src, "utf8") : fallback;
+              if (text.length > max) text = `${text.slice(0, max)}\n\n_Truncated. The full scorecard is in the job summary._\n`;
+              fs.writeFileSync(dst, `${marker}\n${text}`);
+            ' "$marker" "$scorecard" "$body" "Witnessbox stopped with exit $code ($verdict) before writing a scorecard. See the job log."
+            api="repos/${GITHUB_REPOSITORY:-}/issues"
+            existing=$(GH_TOKEN="$WB_GITHUB_TOKEN" gh api --paginate "$api/$pr/comments" --jq '.[] | [.id, (.body | split("\n") | .[0])] | @tsv' \
+              | M="$marker" awk -F'\t' '$2 == ENVIRON["M"] { id = $1 } END { print id }') || existing=""
+            posted=0
+            if [ -n "$existing" ]; then
+              GH_TOKEN="$WB_GITHUB_TOKEN" gh api -X PATCH "$api/comments/$existing" -F "body=@$body" > /dev/null && posted=1
+            else
+              GH_TOKEN="$WB_GITHUB_TOKEN" gh api -X POST "$api/$pr/comments" -F "body=@$body" > /dev/null && posted=1
+            fi
+            # A comment that cannot be posted (a fork's read-only token, say) must not change the gate.
+            if [ "$posted" = 0 ]; then
+              echo "::warning::Witnessbox: could not post the scorecard comment on pull request #$pr. Does the job have pull-requests: write?"
+            fi
           fi
         fi
         if [ -n "${GITHUB_OUTPUT:-}" ]; then

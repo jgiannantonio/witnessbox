@@ -11,7 +11,9 @@ All notable changes to this project are documented here. The format follows
 - A GitHub Action (`action.yml`): `uses: jgiannantonio/witnessbox@<sha>` runs a suite, appends the
   markdown scorecard to the job summary, fails the step on new failures (or below `min-pass-rate`),
   and sets `verdict`, `exit-code` and `scorecard` outputs. Inputs reach the script only as
-  environment variables. Posting the scorecard as a pull request comment comes next.
+  environment variables. With `comment: "true"` it also posts the scorecard on the pull request,
+  editing one comment per suite on later pushes; a comment that cannot be posted only warns and
+  never changes the gate.
 
 ## [0.3.0] - 2026-12-16
 

@@ -23,12 +23,14 @@ users ask for something; open an issue.
 - On npm: `npx witnessbox`.
 - A committed showcase run: a documentation MCP server against a plain frontier model, in
   [`showcase/`](showcase/README.md).
+- **GitHub Action** (on `main`, not yet in a release): `action.yml` runs a suite, writes the
+  scorecard to the job summary, can post it as a pull request comment (one per suite, edited in
+  place), and gates on new failures.
 
 ## Next
 
-1. **GitHub Action**: run a suite on every pull request, post the scorecard as a comment, and gate on
-   new failures. Done so far: `action.yml` runs a suite, writes the scorecard to the job summary and
-   gates on new failures. Still to do: the pull request comment.
+Nothing is scheduled beyond releasing the action. Open an issue to move an item up from the list
+below.
 
 ## Later, if people ask
 
