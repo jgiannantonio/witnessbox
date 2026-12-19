@@ -609,7 +609,9 @@ default the current release). Outputs: `verdict` (`pass`, `fail`, `error` or `bl
 `exit-code` and `scorecard` (the path to `scorecard.md`).
 
 To also post the scorecard on the pull request, set `comment: "true"` and give the job permission
-to write pull request comments. The action keeps one comment per suite and edits it on each new
+to write pull request comments. A value other than `"true"`, `"false"` or empty stops the step
+with exit 2 before anything runs, so a typo such as `"True"` cannot quietly turn the comment
+off. The action keeps one comment per suite and edits it on each new
 push instead of adding another. It posts with `github-token` (default the job's `GITHUB_TOKEN`)
 through the `gh` CLI, which GitHub-hosted runners include. If the comment cannot be posted, for
 example from a fork's read-only token, the step logs a warning and the gate's result stands.
