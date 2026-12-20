@@ -13,7 +13,9 @@ All notable changes to this project are documented here. The format follows
   and sets `verdict`, `exit-code` and `scorecard` outputs. Inputs reach the script only as
   environment variables. With `comment: "true"` it also posts the scorecard on the pull request,
   editing one comment per suite on later pushes; a comment that cannot be posted only warns and
-  never changes the gate.
+  never changes the gate. A `comment` value other than `"true"`, `"false"` or empty (such as `"True"`
+  or `"yes"`) is an error: the step exits 2 with `verdict` `error` before running the suite, instead
+  of silently posting no comment.
 
 ## [0.3.0] - 2026-12-16
 
