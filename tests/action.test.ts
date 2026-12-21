@@ -142,6 +142,27 @@ describe("action.yml", () => {
 		expect(existsSync(join(out, "scorecard.html"))).toBe(true);
 	});
 
+	it("gates on min-pass-rate instead of zero new failures when it is set", () => {
+		// Without known failures this suite has new failures (see above), but 87.5% of its checks pass.
+		const out = () => join(mkdtempSync(join(tmpdir(), "wb-action-out-")), "run");
+		const above = runAction({ suite: EXAMPLE, out: out(), cli: CLI, "min-pass-rate": "0.5" });
+		expect(above.code).toBe(0);
+		expect(above.outputs.verdict).toBe("pass");
+		expect(above.summary).toContain("Gate: PASS");
+
+		const below = runAction({ suite: EXAMPLE, out: out(), cli: CLI, "min-pass-rate": "1" });
+		expect(below.code).toBe(1);
+		expect(below.outputs.verdict).toBe("fail");
+		expect(below.summary).toContain("is below 100.0%");
+	});
+
+	it("reports an error, not a pass, for a min-pass-rate that is not a number", () => {
+		const out = join(mkdtempSync(join(tmpdir(), "wb-action-out-")), "run");
+		const r = runAction({ suite: EXAMPLE, out, cli: CLI, "min-pass-rate": "abc" });
+		expect(r.code).toBe(2);
+		expect(r.outputs).toEqual({ verdict: "error", "exit-code": "2", scorecard: "" });
+	});
+
 	it("reports an error without a stale scorecard when the run cannot start", () => {
 		const out = join(mkdtempSync(join(tmpdir(), "wb-action-out-")), "run");
 		runAction({ suite: EXAMPLE, out, cli: CLI });
