@@ -13,12 +13,35 @@ export function maskSecret(value: string): string {
 
 export type Redactor = (text: string) => string;
 
+const HTML: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (ch) => HTML[ch] as string);
+const escapeJson = (s: string): string => JSON.stringify(s).slice(1, -1);
+const ENCODINGS: ((s: string) => string)[] = [(s) => s, escapeJson, escapeHtml, (s) => escapeHtml(escapeJson(s))];
+
+/**
+ * The ways a secret can appear in what witnessbox writes, each with its masked form. Transcripts and
+ * `scorecard.json` hold JSON strings and the HTML scorecard holds escaped text, so a secret containing
+ * `"`, `\`, `&`, `<`, `>` or `'` is written escaped, not verbatim. Each escaped form is masked with the
+ * same escaping applied to its first 4 characters, so the output stays valid JSON or HTML.
+ */
+function secretForms(secret: string): [form: string, masked: string][] {
+	const forms: [string, string][] = [];
+	for (const enc of ENCODINGS) {
+		const form = enc(secret);
+		const masked = secret.length <= 4 ? "****" : `${enc(secret.slice(0, 4))}…`;
+		if (!forms.some(([f]) => f === form)) forms.push([form, masked]);
+	}
+	return forms;
+}
+
 export function makeRedactor(secrets: readonly string[]): Redactor {
 	// Longest first so a secret that contains another is masked whole.
-	const known = [...new Set(secrets.filter((s) => s && s.length >= 4))].sort((a, b) => b.length - a.length);
+	const known = [...new Set(secrets.filter((s) => s && s.length >= 4))]
+		.flatMap(secretForms)
+		.sort((a, b) => b[0].length - a[0].length);
 	return (text: string): string => {
 		let out = text;
-		for (const s of known) out = out.split(s).join(maskSecret(s));
+		for (const [form, masked] of known) out = out.split(form).join(masked);
 		return out.replace(
 			/([Bb]earer)\s+([A-Za-z0-9._~+/=-]{8,})/g,
 			(_m, label: string, tok: string) => `${label} ${maskSecret(tok)}`,
@@ -31,7 +54,7 @@ export function secretsFromEnv(names: readonly string[], env: NodeJS.ProcessEnv 
 	return names.map((n) => env[n]).filter((v): v is string => typeof v === "string" && v.length >= 4);
 }
 
-/** True when any known secret survives verbatim in the text. */
+/** True when any known secret survives in the text, verbatim or JSON- or HTML-escaped. */
 export function containsSecret(text: string, secrets: readonly string[]): boolean {
-	return secrets.some((s) => s.length >= 4 && text.includes(s));
+	return secrets.some((s) => s.length >= 4 && secretForms(s).some(([form]) => text.includes(form)));
 }

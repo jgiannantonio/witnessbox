@@ -17,6 +17,13 @@ All notable changes to this project are documented here. The format follows
   or `"yes"`) is an error: the step exits 2 with `verdict` `error` before running the suite, instead
   of silently posting no comment.
 
+### Fixed
+
+- A secret containing `"`, `\`, `&`, `<`, `>` or `'` (a password, say) is now redacted where it is
+  written escaped: in transcripts, saved responses and `scorecard.json` (JSON strings) and in the
+  `--html` scorecard. Before, only the verbatim value was masked, so the escaped form reached saved
+  output, and the check that refuses a run directory holding a secret did not see it either.
+
 ## [0.3.0] - 2026-12-16
 
 ### Changed
