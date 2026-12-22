@@ -47,6 +47,10 @@ export function execCommand(
 		const timer = setTimeout(() => {
 			timedOut = true;
 			child.kill("SIGKILL");
+			// SIGKILL reaches only the command itself. A process it started (behind `npx`, `uv run` or
+			// `sh -c`) inherits these pipes, and "close" would wait for that process to end too.
+			child.stdout.destroy();
+			child.stderr.destroy();
 		}, opts.timeoutMs);
 		// Decode as streams, so a multi-byte character split across two chunks is not mangled.
 		child.stdout.setEncoding("utf8");

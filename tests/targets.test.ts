@@ -276,6 +276,23 @@ describe("command target", () => {
 		expect(missing.error).toMatch(/could not start/);
 	});
 
+	it("stops at the timeout even when a process the command started still holds stdout", async () => {
+		// The inner node keeps the inherited stdout open for 5 s after its parent is killed.
+		const inner = "setTimeout(() => {}, 5000)";
+		const outer = `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(inner)}], { stdio: "inherit" }); setTimeout(() => {}, 5000)`;
+		const t = new CommandTarget({
+			name: "wrapped",
+			kind: "command",
+			argv: ["node", "-e", outer],
+			cwd: __dirname,
+			timeoutMs: 700,
+		});
+		const started = performance.now();
+		const r = await t.runCase(feeCase, { env: process.env });
+		expect(r.outcomes[0]?.outcome.protocolError?.message).toBe("timed out after 700 ms");
+		expect(performance.now() - started).toBeLessThan(3000);
+	});
+
 	it("passes only the env it is given, and redacts it", async () => {
 		const outDir = tmp("cmd-env");
 		const spec: TargetSpec = {

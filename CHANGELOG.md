@@ -23,6 +23,10 @@ All notable changes to this project are documented here. The format follows
   written escaped: in transcripts, saved responses and `scorecard.json` (JSON strings) and in the
   `--html` scorecard. Before, only the verbatim value was masked, so the escaped form reached saved
   output, and the check that refuses a run directory holding a secret did not see it either.
+- A `command` target now stops at its timeout when the command runs through a wrapper (`npx`,
+  `uv run`, `sh -c`). Before, the wrapper was killed but Witnessbox kept waiting for the process it
+  had started, so a hung agent could hold the run open for as long as it lived. That inner process is
+  no longer waited for, but it is not killed either.
 
 ## [0.3.0] - 2026-12-16
 
