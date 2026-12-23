@@ -221,7 +221,9 @@ whole integration.
       timeout_ms: 30000
 ```
 
-Stdout is the answer. A non-zero exit or a timeout fails the case's checks. The command gets only
+Stdout is the answer. A non-zero exit or a timeout fails the case's checks. A timeout kills the
+command itself, not processes it started, so call an agent directly rather than through a wrapper
+such as `npx` if it must not outlive the timeout. The command gets only
 `PATH`, `HOME`, `USER`, `LANG`, `TMPDIR` and `NODE_OPTIONS` from your environment, plus the vars you
 list in `env`. For a quick one-off run with no config file, the task arrives on stdin:
 
