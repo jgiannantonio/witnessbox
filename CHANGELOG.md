@@ -27,6 +27,11 @@ All notable changes to this project are documented here. The format follows
   `uv run`, `sh -c`). Before, the wrapper was killed but Witnessbox kept waiting for the process it
   had started, so a hung agent could hold the run open for as long as it lived. That inner process is
   no longer waited for, but it is not killed either.
+- An HTTP answer whose body stalls or is cut off after the headers arrived (a slow or streaming model
+  API, a proxy that drops the connection) is now handled like any other timeout or dropped connection:
+  a timeout fails that case's checks, and a dropped connection is retried first. Before, it was never
+  retried and made the case ERROR, so one stalled answer from the gated target ended the run with
+  exit 2 instead of a verdict. A 401 or 403 now blocks the run without waiting for its body.
 
 ## [0.3.0] - 2026-12-16
 

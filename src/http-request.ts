@@ -15,7 +15,9 @@ const BASE_RETRY_DELAY_MS = 500;
 
 /** Statuses that mean "try again": the request timed out upstream, or the service is busy or restarting. */
 const RETRY_STATUSES: ReadonlySet<number> = new Set([408, 425, 429, 502, 503, 504]);
-/** Connection-level failures: no response arrived and the request may not have been processed. */
+/** Statuses that mean the credential is missing or wrong: the run is blocked, and nothing is retried. */
+const isRejected = (status: number): boolean => status === 401 || status === 403;
+/** Connection-level failures: no complete response arrived. */
 const TRANSIENT_CODES: ReadonlySet<string> = new Set([
 	"ECONNRESET",
 	"ECONNREFUSED",
@@ -68,12 +70,12 @@ export function isTransientTransportError(err: unknown): boolean {
 export interface HttpResult {
 	/** What was sent, without headers (headers may hold credentials). */
 	request: { method: string; url: string; body?: unknown };
-	/** HTTP status, or null when no response arrived (connection refused, timeout). */
+	/** HTTP status, or null when no complete response arrived (connection refused or cut off, timeout). */
 	status: number | null;
 	bodyText: string;
 	/** The body parsed as JSON, or null when it is not JSON. */
 	json: unknown;
-	/** Set when no response arrived. */
+	/** Set when no complete response arrived. */
 	error?: string;
 	/** Requests made: 1, plus one per retry. */
 	attempts: number;
@@ -137,6 +139,7 @@ export async function sendRequest(
 	const sleep = opts.sleep ?? sleepMs;
 	for (let attempt = 1; ; attempt += 1) {
 		let res: Response;
+		let bodyText = "";
 		try {
 			res = await (opts.fetchImpl ?? fetch)(url, {
 				method: spec.method,
@@ -144,6 +147,10 @@ export async function sendRequest(
 				...(body !== undefined ? { body } : {}),
 				signal: AbortSignal.timeout(spec.timeoutMs ?? opts.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS),
 			});
+			// fetch resolves once the headers arrive. The body can still stall or be cut off, and that is the
+			// same failure as no response, so it is read inside this try. A rejected credential needs no body.
+			if (isRejected(res.status)) await res.body?.cancel().catch(() => undefined);
+			else bodyText = await res.text();
 		} catch (err) {
 			if (attempt <= retries && isTransientTransportError(err)) {
 				await sleep(retryDelayMs(attempt - 1));
@@ -164,8 +171,7 @@ export async function sendRequest(
 				elapsedMs: elapsed(),
 			};
 		}
-		const bodyText = await res.text();
-		if (res.status === 401 || res.status === 403)
+		if (isRejected(res.status))
 			throw new BlockedError(`${where}: ${spec.method} ${shownUrl} was rejected with HTTP ${res.status}`);
 		if (attempt <= retries && RETRY_STATUSES.has(res.status)) {
 			await sleep(retryDelayMs(attempt - 1, res.headers.get("retry-after")));

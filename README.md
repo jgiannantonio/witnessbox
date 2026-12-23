@@ -530,7 +530,8 @@ busy moment on the product does not read as a regression.
 
 - **What is retried:** the statuses 408, 425, 429, 502, 503 and 504, and a dropped or refused
   connection (`ECONNRESET`, `ECONNREFUSED`, `EPIPE`, `EAI_AGAIN`, a connect timeout, "socket hang
-  up"). Anything else is final: a 400 or 404 is a real answer.
+  up"), including one dropped partway through the answer. Anything else is final: a 400 or 404 is a
+  real answer.
 - **A timeout is not retried.** A request that hits its own `timeout_ms` (or `--timeout`) fails as
   before. A slow model call is not a flaky network, and retrying it would multiply run time and cost.
 - **A 401 or 403 is never retried:** it blocks the run (exit 3) after one request.
