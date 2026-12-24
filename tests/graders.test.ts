@@ -143,6 +143,22 @@ describe("path graders", () => {
 		expect((await gradeCheck(check(g), product({ h: hours }), ctx)).status).toBe("pass");
 	});
 
+	it("numeric with a path that selects several values passes when any is within tolerance, in any order", async () => {
+		const g: GraderSpec = { type: "numeric", path: "$.fees[*].amount", expected: 4, tolerance: 0.01 };
+		const fees = (...amounts: unknown[]) =>
+			product({ f: outcome("", { fees: amounts.map((amount) => ({ amount })) }) });
+		for (const s of [fees(4, 1), fees(1, 4), fees("n/a", null, "$4.00")])
+			expect((await gradeCheck(check(g), s, ctx)).status).toBe("pass");
+		expect((await gradeCheck(check(g), fees(1, 4), ctx)).detail).toContain("= 4 (one of 2 values), expected 4");
+		// A failure names every value it looked at, not only the first.
+		const none = await gradeCheck(check(g), fees(1, 2.5), ctx);
+		expect(none.status).toBe("fail");
+		expect(none.detail).toContain("= [1, 2.5], expected 4");
+		const words = await gradeCheck(check(g), fees("free", null), ctx);
+		expect(words.status).toBe("fail");
+		expect(words.detail).toContain("not a number");
+	});
+
 	it("path graders are n/a for a baseline text answer", async () => {
 		const r = await gradeCheck(check({ type: "json_path", path: "$.a", equals: 1 }), baseline("text"), ctx);
 		expect(r.status).toBe("skipped");

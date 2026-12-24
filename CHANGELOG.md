@@ -32,6 +32,9 @@ All notable changes to this project are documented here. The format follows
   a timeout fails that case's checks, and a dropped connection is retried first. Before, it was never
   retried and made the case ERROR, so one stalled answer from the gated target ended the run with
   exit 2 instead of a verdict. A 401 or 403 now blocks the run without waiting for its body.
+- A `numeric` check whose `path` selects several values (`$.fees[*].amount`) now passes when any of them is
+  within tolerance, like `json_path` and the `pattern` form. Before, it read only the first value, so the
+  verdict changed with the order the product listed its results in. A failure now shows every value.
 
 ## [0.3.0] - 2026-12-16
 

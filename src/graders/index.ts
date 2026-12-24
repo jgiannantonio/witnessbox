@@ -161,12 +161,16 @@ function gradeNumericPath(g: Extract<GraderSpec, { type: "numeric" }>, doc: unkn
 	if (doc === null || doc === undefined) return fail("response has no JSON");
 	const values = queryJsonPath(doc, g.path as string);
 	if (values.length === 0) return fail(`${g.path} matched nothing`);
-	const n = toNumber(values[0]);
-	if (n === null) return fail(`${g.path} = ${short(values[0])}, not a number`);
+	const got = values.length === 1 ? short(values[0]) : `[${values.map((v) => short(v, 40)).join(", ")}]`;
+	const numbers = values.map(toNumber).filter((n) => n !== null);
+	if (numbers.length === 0) return fail(`${g.path} = ${got}, not a number`);
 	const delta = allowedDelta(g);
-	return Math.abs(n - g.expected) <= delta
-		? pass(`${g.path} = ${n}, expected ${g.expected} ±${delta}`)
-		: fail(`${g.path} = ${n}, expected ${g.expected} ±${delta}`);
+	// Any selected value may satisfy the check, as with json_path and the pattern form: reading only the
+	// first would make the verdict depend on the order the product lists its results in.
+	const hit = numbers.find((n) => Math.abs(n - g.expected) <= delta);
+	const want = `expected ${g.expected} ±${delta}`;
+	if (hit === undefined) return fail(`${g.path} = ${values.length === 1 ? numbers[0] : got}, ${want}`);
+	return pass(`${g.path} = ${hit}${values.length === 1 ? "" : ` (one of ${values.length} values)`}, ${want}`);
 }
 
 function asProbability(v: unknown): number | null {
