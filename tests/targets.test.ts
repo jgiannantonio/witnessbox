@@ -743,6 +743,43 @@ describe("http retries", () => {
 		expect(isTransientTransportError(new DOMException("aborted", "AbortError"))).toBe(false);
 	});
 
+	it("treats a response body that is cut off or stalls like no response, not as a case that could not run", async () => {
+		let requests = 0;
+		let mode: "cut" | "stall" | "stall-401" = "cut";
+		const partial = await startPlainServer((_req, res) => {
+			requests += 1;
+			if (mode === "cut" && requests === 3) return json(res, 200, { answer: "It is $4.00." });
+			res.writeHead(mode === "stall-401" ? 401 : 200, { "Content-Type": "application/json" });
+			res.write('{"answer": "It is');
+			if (mode === "cut") setTimeout(() => res.destroy(), 20);
+		});
+		try {
+			reset();
+			const t = target({ url: `${partial.url}/ask` });
+			const cut = await t.runCase(feeCase, { env: {} });
+			expect(cut.subject).toMatchObject({ ok: true, text: "It is $4.00." });
+			expect(cut.outcomes[0]?.outcome.meta).toEqual({ http_status: 200, attempts: 3 });
+			expect(waits).toEqual([500, 1000]);
+
+			reset();
+			requests = 0;
+			mode = "stall";
+			const stalled = await t.runCase(feeCase, { env: {}, timeoutMs: 300 });
+			expect(stalled.error).toBeUndefined();
+			expect(stalled.outcomes[0]?.outcome.protocolError?.message).toBe("request failed: request timed out");
+			expect(stalled.subject).toMatchObject({ ok: false });
+			expect(requests).toBe(1);
+
+			// The status alone says the credential was rejected, so the run blocks without waiting for the body.
+			requests = 0;
+			mode = "stall-401";
+			await expect(t.runCase(feeCase, { env: {}, timeoutMs: 2000 })).rejects.toThrow(/rejected with HTTP 401/);
+			expect(requests).toBe(1);
+		} finally {
+			await partial.close();
+		}
+	});
+
 	it("retries a real refused connection, then reports it with the attempt count", async () => {
 		const gone = await startPlainServer((_req, res) => void res.end());
 		const url = gone.url;
