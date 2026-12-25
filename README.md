@@ -316,6 +316,8 @@ All graders are deterministic except the two judges, which are off by default.
 | `http_judge` | `question`, `expected` (default true), `threshold` | answer text | graded when `--http-judge` |
 
 - Every grader accepts an optional `call` that names one MCP call to read.
+- When a path selects several values, `json_path` (with the default `match: any`) and `numeric` pass if any
+  one of them fits. `probability` reads the first value, so point it at exactly one.
 - "n/a" checks are left out of that target's denominator.
 - If a request fails, the checks that read it fail.
 - An empty answer fails `not_contains`: a product that returned nothing has not shown it avoids the text.

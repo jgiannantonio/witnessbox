@@ -28,7 +28,7 @@ export type GraderSpec =
 			expected: number;
 			tolerance?: number;
 			tolerance_pct?: number;
-			/** Read the number from this JSON path (tool responses only). */
+			/** Read the number from this JSON path (JSON responses only). With several matches, any may satisfy it. */
 			path?: string;
 			/** Or capture it from the answer text: the first capture group of this regex. */
 			pattern?: string;
