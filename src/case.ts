@@ -31,6 +31,7 @@ export { SpecError };
 const CASE_EXTENSIONS = new Set([".yaml", ".yml", ".json"]);
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_MS = 86_400_000;
 
 type Obj = Record<string, unknown>;
 
@@ -148,14 +149,25 @@ function dateString(v: unknown): unknown {
 	return v instanceof Date && !Number.isNaN(v.getTime()) ? v.toISOString().slice(0, 10) : v;
 }
 
+/** `Date` rolls 2026-02-30 over to 2 March instead of refusing it, so check that the day survives. */
+function isCalendarDate(s: string): boolean {
+	if (!DATE_PATTERN.test(s)) return false;
+	const d = new Date(`${s}T00:00:00Z`);
+	return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
 function parseSource(rawSource: unknown, where: string, keys: KeyReport): SourceRef {
 	if (!isObj(rawSource)) throw new SpecError(`${where}: "source" must be an object with url and as_of`);
 	const raw = guard(rawSource, SOURCE_KEYS, `${where}.source`, keys);
 	const url = str(raw, "url", `${where}.source`) as string;
 	if (!/^https?:\/\//.test(url)) throw new SpecError(`${where}.source: url must start with http(s)://`);
 	const asOf = dateString(raw["as_of"]);
-	if (typeof asOf !== "string" || !DATE_PATTERN.test(asOf) || Number.isNaN(Date.parse(asOf)))
+	if (typeof asOf !== "string" || !isCalendarDate(asOf))
 		throw new SpecError(`${where}.source: as_of must be a date written YYYY-MM-DD`);
+	// A mistyped year would give the source a negative age, so it would not be flagged as stale until
+	// long after it should be. The day of slack covers time zones that are ahead of UTC.
+	if (Date.parse(asOf) > Date.now() + DAY_MS)
+		throw new SpecError(`${where}.source: as_of ${asOf} is in the future; use the day someone last read the source`);
 	const note = str(raw, "note", `${where}.source`, false);
 	return { url, as_of: asOf, ...(note ? { note } : {}) };
 }

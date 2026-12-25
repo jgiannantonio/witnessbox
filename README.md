@@ -296,7 +296,8 @@ Guidelines:
 - **Turn every hand-corrected answer into a case.**
 
 The loader rejects broken cases at load time, so they can never pass silently. Each check needs a
-`fact`, an http(s) `source.url`, an `as_of` date and a `grader`. Ids must be unique. Regexes and
+`fact`, an http(s) `source.url`, an `as_of` date and a `grader`. An `as_of` that is not a real day or
+is in the future is an error, because its age would be wrong. Ids must be unique. Regexes and
 JSONPaths are compiled at load. A case passes only when every graded check passes.
 
 ## Graders

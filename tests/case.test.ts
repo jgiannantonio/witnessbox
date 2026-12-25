@@ -1,7 +1,7 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
 import {
 	findConfig,
@@ -75,6 +75,32 @@ checks:
 		expectSpecError((c) => delete (c.checks[0] as { source?: unknown }).source, /source/);
 		expectSpecError((c) => ((c.checks[0] as { source: { url: string } }).source.url = "example.org"), /http/);
 		expectSpecError((c) => ((c.checks[0] as { source: { as_of: string } }).source.as_of = "12/01/2026"), /YYYY-MM-DD/);
+	});
+
+	const dated = (day: string) => () => {
+		const c = valid();
+		c.checks[0] = { ...c.checks[0], source: { url: "https://example.org/x", as_of: day } };
+		return parseCase(c, "f.yaml").checks[0]?.source.as_of;
+	};
+
+	it("rejects an as_of day that is not on the calendar", () => {
+		for (const day of ["2026-02-30", "2026-02-29", "2026-04-31", "2026-13-01"]) {
+			expect(dated(day)).toThrow(SpecError);
+			expect(dated(day)).toThrow(/as_of must be a date/);
+		}
+		expect(dated("2024-02-29")()).toBe("2024-02-29");
+	});
+
+	it("rejects an as_of in the future, but allows a time zone that is already on the next day", () => {
+		vi.useFakeTimers({ now: new Date("2026-12-24T11:00:00Z") });
+		try {
+			expect(dated("2026-12-24")()).toBe("2026-12-24");
+			expect(dated("2026-12-25")()).toBe("2026-12-25"); // already the 25th at UTC+14
+			expect(dated("2026-12-26")).toThrow(/as_of 2026-12-26 is in the future/);
+			expect(dated("2027-12-01")).toThrow(SpecError);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("rejects unknown graders and malformed grader options", () => {
