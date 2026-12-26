@@ -39,6 +39,10 @@ All notable changes to this project are documented here. The format follows
   `2062-12-01` gave the source a negative age, so it was not flagged as stale, and `2026-02-30` was
   read as 2 March. Both are now errors when the suite loads. A date up to one day ahead of UTC is
   accepted, for time zones where it is already tomorrow.
+- A `numeric` check now reads a number that ends a sentence. With a pattern such as `\$([\d.,]+)`,
+  "You owe $4.00." captured `4.00.`, which was not read as a number, so a correct answer failed. When a
+  pattern captures only text that is not a number, the failure now shows that text instead of saying
+  that nothing matched.
 
 ## [0.3.0] - 2026-12-16
 

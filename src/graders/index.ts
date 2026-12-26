@@ -65,11 +65,11 @@ function deepEqual(a: unknown, b: unknown): boolean {
 	return ka.every((k) => deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }
 
-/** Parse "1,234.50", "$4.00" or a number into a number. */
+/** Parse "1,234.50", "$4.00", "4.00." (the end of a sentence) or a number into a number. */
 export function toNumber(v: unknown): number | null {
 	if (typeof v === "number" && Number.isFinite(v)) return v;
 	if (typeof v !== "string") return null;
-	const cleaned = v.replace(/[,\s$€£]/g, "");
+	const cleaned = v.replace(/[,\s$€£]/g, "").replace(/\.+$/, "");
 	if (!/^[-+]?\d*\.?\d+(e[-+]?\d+)?$/i.test(cleaned)) return null;
 	const n = Number(cleaned);
 	return Number.isFinite(n) ? n : null;
@@ -109,11 +109,19 @@ function gradeText(g: GraderSpec, text: string): GradeResult | null {
 			if (!g.pattern) return null;
 			const re = new RegExp(g.pattern, "g");
 			const found: number[] = [];
+			const unread: string[] = [];
 			for (const m of text.matchAll(re)) {
-				const n = toNumber(m[1] ?? m[0]);
+				const captured = m[1] ?? m[0];
+				const n = toNumber(captured);
 				if (n !== null) found.push(n);
+				else unread.push(`"${short(captured, 40)}"`);
 			}
-			if (found.length === 0) return fail(`no number matched /${g.pattern}/`);
+			if (found.length === 0)
+				return fail(
+					unread.length === 0
+						? `no number matched /${g.pattern}/`
+						: `/${g.pattern}/ captured no number: ${short(unread.join(", "))}`,
+				);
 			const delta = allowedDelta(g);
 			const hit = found.find((n) => Math.abs(n - g.expected) <= delta);
 			return hit !== undefined
