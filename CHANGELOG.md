@@ -35,6 +35,10 @@ All notable changes to this project are documented here. The format follows
 - A `numeric` check whose `path` selects several values (`$.fees[*].amount`) now passes when any of them is
   within tolerance, like `json_path` and the `pattern` form. Before, it read only the first value, so the
   verdict changed with the order the product listed its results in. A failure now shows every value.
+- A source's `as_of` must now be a real day that is not in the future. Before, a mistyped year such as
+  `2062-12-01` gave the source a negative age, so it was not flagged as stale, and `2026-02-30` was
+  read as 2 March. Both are now errors when the suite loads. A date up to one day ahead of UTC is
+  accepted, for time zones where it is already tomorrow.
 
 ## [0.3.0] - 2026-12-16
 
