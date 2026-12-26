@@ -93,6 +93,22 @@ describe("text graders", () => {
 		const pct: GraderSpec = { type: "numeric", pattern: "(\\d[\\d,]*)", expected: 1000, tolerance_pct: 5 };
 		expect((await gradeCheck(check(pct), baseline("about 1,040 visitors"), ctx)).status).toBe("pass");
 	});
+
+	it("numeric reads a number that ends a sentence, when the pattern captures the full stop too", async () => {
+		const g: GraderSpec = { type: "numeric", pattern: "\\$([\\d.,]+)", expected: 4, tolerance: 0 };
+		for (const text of ["You owe $4.", "You owe $4.00.", "It is $4.00, not more.", "You owe $4..."])
+			expect((await gradeCheck(check(g), baseline(text), ctx)).status, text).toBe("pass");
+		const wrong = await gradeCheck(check(g), baseline("You owe $4.50."), ctx);
+		expect(wrong.status).toBe("fail");
+		expect(wrong.detail).toContain("found 4.5, expected 4");
+	});
+
+	it("numeric shows what the pattern captured when none of it is a number", async () => {
+		const g: GraderSpec = { type: "numeric", pattern: "version (\\S+)", expected: 4, tolerance: 0 };
+		const r = await gradeCheck(check(g), baseline("Use version 4.1.2 or version four"), ctx);
+		expect(r.status).toBe("fail");
+		expect(r.detail).toContain('captured no number: "4.1.2", "four"');
+	});
 });
 
 describe("path graders", () => {
