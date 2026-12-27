@@ -11,6 +11,7 @@ export {
 	reliability,
 } from "./calibration.js";
 export {
+	assertKnownFailuresMatch,
 	findCaseFiles,
 	findConfig,
 	type KnownFailure,

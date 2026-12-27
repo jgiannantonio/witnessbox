@@ -9,7 +9,7 @@ import { dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { SpecError } from "./errors.js";
 import { parseJsonPath } from "./jsonpath.js";
-import { guard, KeyReport } from "./keys.js";
+import { guard, KeyReport, suggestKey } from "./keys.js";
 import { checkPlaceholders } from "./template.js";
 import type {
 	BaselineFile,
@@ -481,6 +481,24 @@ function knownFailures(raw: unknown, file: string, keys: KeyReport): KnownFailur
 
 export function loadKnownFailures(file: string, keys?: KeyReport): KnownFailure[] {
 	return parseKnownFailures(parseDocument(readFileSync(file, "utf8"), file), file, keys);
+}
+
+/**
+ * Throw when a known-failures entry names no check in the suite: it was misspelled, or its case or check
+ * was renamed or removed. Such an entry accepts nothing, though the list says a failure is accepted.
+ * Pass every case of the suite; with only some of them, good entries would look wrong.
+ */
+export function assertKnownFailuresMatch(known: KnownFailure[], cases: CaseSpec[], file = "<known failures>"): void {
+	const keys = cases.flatMap((c) => c.checks.map((ch) => `${c.id}/${ch.id}`));
+	const stray = known.filter((k) => !keys.includes(k.key));
+	if (stray.length === 0) return;
+	const lines = stray.map((k) => {
+		const near = suggestKey(k.key, keys);
+		return `  ${k.key}${near ? `; did you mean \`${near}\`?` : ""}`;
+	});
+	throw new SpecError(
+		`${file}: ${stray.length} known failure(s) name no check in the suite, so they accept nothing. Fix the key or remove the entry:\n${lines.join("\n")}`,
+	);
 }
 
 export interface SuiteConfig {

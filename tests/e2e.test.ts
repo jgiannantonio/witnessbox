@@ -2,7 +2,7 @@
  * End-to-end: the real example stdio server, a real Streamable HTTP server, and the CLI entry.
  * Everything runs locally; no network beyond 127.0.0.1 and no paid API.
  */
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -363,6 +363,33 @@ describe("CLI", () => {
 		const r = await capture(() => main(["probe", EXAMPLE, "--out", tmp("probe")]));
 		expect(r.code).toBe(1);
 		expect(r.out).toContain("renew_loan | ❌ unactionable");
+	});
+
+	it("validate exits 2 when a known failure names no check in the suite", async () => {
+		const dir = tmp("known");
+		cpSync(EXAMPLE, dir, { recursive: true });
+		const config = join(dir, "witnessbox.yaml");
+		const list = join(dir, "known-failures.yaml");
+		writeFileSync(config, `${readFileSync(config, "utf8")}\nknown_failures: known-failures.yaml\n`);
+		const good = "known_failures:\n  - { key: central-saturday/closes-6pm, reason: accepted }\n";
+		writeFileSync(list, good);
+		expect((await capture(() => main(["validate", dir]))).code).toBe(0);
+
+		writeFileSync(
+			list,
+			`${good}  - { key: central-saturday/close-6pm, reason: typo }\n  - { key: closed-branch/hours, reason: case removed }\n`,
+		);
+		const r = await capture(() => main(["validate", dir]));
+		expect(r.code).toBe(2);
+		expect(r.out).toBe("");
+		expect(r.err).toContain(`${list}: 2 known failure(s) name no check in the suite`);
+		expect(r.err).toContain("  central-saturday/close-6pm; did you mean `central-saturday/closes-6pm`?\n");
+		expect(r.err).toMatch(/^ {2}closed-branch\/hours$/m);
+
+		// Some of the suite's cases: an entry for a case that was left out is not a mistake.
+		writeFileSync(list, good);
+		const some = await capture(() => main(["validate", dir, join(dir, "cases", "dvd-late-fee.yaml")]));
+		expect(some.code).toBe(0);
 	});
 
 	it("validate, help and usage errors", async () => {

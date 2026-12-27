@@ -572,7 +572,8 @@ The scorecard lists known failures that now pass, so the list shrinks over time.
 
 - `witnessbox gate scorecard.json --known-failures ...` re-gates a saved run without calling
   anything.
-- `witnessbox validate <suite>` checks the suite's files without running it.
+- `witnessbox validate <suite>` checks the suite's files without running it. It exits 2 if an entry in
+  the suite's `known_failures` file names no check: a typo, or a case or check since renamed or removed.
 
 GitHub Actions:
 

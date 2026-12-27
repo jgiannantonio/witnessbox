@@ -43,6 +43,10 @@ All notable changes to this project are documented here. The format follows
   "You owe $4.00." captured `4.00.`, which was not read as a number, so a correct answer failed. When a
   pattern captures only text that is not a number, the failure now shows that text instead of saying
   that nothing matched.
+- `witnessbox validate` now exits 2 when an entry in the suite's `known_failures` file names no check in
+  the suite, and suggests the check whose key is closest. Before, a misspelled key, or one left behind
+  when a case or check was renamed, passed `validate` and was never reported, though it accepted
+  nothing. `run` and `gate` are unchanged, because they can be given only some of the cases.
 
 ## [0.3.0] - 2026-12-16
 

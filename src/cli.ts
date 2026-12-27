@@ -18,7 +18,15 @@ import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { stringify as stringifyYaml } from "yaml";
-import { findConfig, loadCases, loadConfig, loadKnownFailures, SpecError, type SuiteConfig } from "./case.js";
+import {
+	assertKnownFailuresMatch,
+	findConfig,
+	loadCases,
+	loadConfig,
+	loadKnownFailures,
+	SpecError,
+	type SuiteConfig,
+} from "./case.js";
 import { BlockedError, describeServer, McpSession } from "./client.js";
 import { evaluateGate, exitCodeFor } from "./gate.js";
 import { httpJudgeFromConfig } from "./graders/http-judge.js";
@@ -683,8 +691,10 @@ function cmdValidate(argv: string[]): number {
 	if (paths.length === 0) throw new UsageError("validate needs case files or a suite directory");
 	const cases = loadCases(paths, keys);
 	for (const t of config?.targets ?? []) createTarget(t, { keys });
-	if (config?.knownFailures) loadKnownFailures(config.knownFailures, keys);
+	const known = config?.knownFailures ? loadKnownFailures(config.knownFailures, keys) : [];
 	settleKeys(keys);
+	// Only against the whole suite: when case files are named, entries for the other cases are fine.
+	if (rest.length === 0) assertKnownFailuresMatch(known, cases, config?.knownFailures);
 	const checks = cases.reduce((n, c) => n + c.checks.length, 0);
 	const targets = config?.targets.length
 		? `, ${config.targets.length} target(s): ${config.targets.map((t) => `${t.name} (${t.kind})`).join(", ")}`
