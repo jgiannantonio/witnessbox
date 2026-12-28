@@ -74,8 +74,29 @@ async function startOne(spec: StartSpec, env: NodeJS.ProcessEnv): Promise<ChildP
 	);
 }
 
+/**
+ * Refuse to start when a `wait_for` URL already answers. The process there is not ours: ours would fail
+ * to bind the port, the poll would still succeed, and the run would grade whatever was left running.
+ * All URLs are tried before anything is spawned, so two entries may wait for the same URL.
+ */
+async function refuseIfAlreadyUp(specs: readonly StartSpec[]): Promise<void> {
+	for (const s of specs) {
+		if (!s.waitFor) continue;
+		try {
+			const res = await fetch(s.waitFor, { signal: AbortSignal.timeout(1000) });
+			await res.body?.cancel();
+		} catch {
+			continue;
+		}
+		throw new Error(
+			`start ${s.argv.join(" ")}: ${s.waitFor} already answers before this process was started, so the run could grade another server. Stop that server, or remove this start entry to test it as it is`,
+		);
+	}
+}
+
 /** Start every process in order; if one fails, stop the ones already running and rethrow. */
 export async function startAll(specs: readonly StartSpec[], env: NodeJS.ProcessEnv = process.env): Promise<Started> {
+	await refuseIfAlreadyUp(specs);
 	const children: ChildProcess[] = [];
 	const stop = async () => {
 		for (const c of children.reverse()) await stopChild(c);

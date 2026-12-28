@@ -259,6 +259,9 @@ start:
     wait_for: http://127.0.0.1:4319/health    # polled until it answers (default timeout 15 s)
 ```
 
+If the `wait_for` URL already answers before anything is started (a server left over from earlier,
+say), the run stops with an error instead of grading that server.
+
 ## Writing good cases
 
 A case is one realistic task, in the user's words, plus the facts a correct answer must contain or
