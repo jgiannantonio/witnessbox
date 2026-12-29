@@ -47,6 +47,9 @@ All notable changes to this project are documented here. The format follows
   the suite, and suggests the check whose key is closest. Before, a misspelled key, or one left behind
   when a case or check was renamed, passed `validate` and was never reported, though it accepted
   nothing. `run` and `gate` are unchanged, because they can be given only some of the cases.
+- A run now stops with an error when a `start:` entry's `wait_for` URL already answers before anything is
+  started. Before, a server left over from earlier held the port, the new process failed to bind it, and
+  the run could grade the old server and report its verdict as the new one's.
 
 ## [0.3.0] - 2026-12-16
 
