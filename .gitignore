@@ -4,3 +4,6 @@ dist/
 coverage/
 *.log
 .env
+
+# task worktrees live inside the repo, never beside it
+/.claude/worktrees/
