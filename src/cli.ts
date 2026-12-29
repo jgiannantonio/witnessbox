@@ -250,7 +250,10 @@ function withBearer(server: ServerSpec, v: Values): ServerSpec {
 /** The targets of a run: the suite's, with flag overrides applied. */
 function runTargets(v: Values, config: SuiteConfig | null): { specs: TargetSpec[]; gate?: string } {
 	let specs = [...(config?.targets ?? [])];
-	let gate = (v["gate-target"] as string | undefined) ?? config?.gate;
+	// A gate asked for by name must be judged or refused. Falling back to another target would report that
+	// target's verdict as the answer, so a typo (or a blank, unset variable) could turn a failing gate green.
+	const asked = v["gate-target"] as string | undefined;
+	let gate = asked ?? config?.gate;
 	const flag = targetFromFlags(v);
 	if (flag) {
 		const name = gate ?? specs[0]?.name;
@@ -258,7 +261,7 @@ function runTargets(v: Values, config: SuiteConfig | null): { specs: TargetSpec[
 		if (i >= 0 && specs[i]?.kind !== "file") specs[i] = { ...flag, name: specs[i]?.name as string };
 		else {
 			specs.unshift(flag);
-			gate = flag.name;
+			gate = asked ?? flag.name;
 		}
 	} else if (v["bearer-env"]) {
 		const name = gate ?? specs[0]?.name;
@@ -270,7 +273,7 @@ function runTargets(v: Values, config: SuiteConfig | null): { specs: TargetSpec[
 			if (!specs.some((t) => t.name === n))
 				throw new UsageError(`unknown target "${n}" (targets: ${specs.map((t) => t.name).join(", ") || "none"})`);
 		specs = specs.filter((t) => only.includes(t.name));
-		if (gate && !only.includes(gate)) gate = undefined;
+		if (asked === undefined && gate && !only.includes(gate)) gate = undefined;
 	}
 	if (v["baseline"]) {
 		const path = resolve(v["baseline"] as string);
@@ -279,8 +282,10 @@ function runTargets(v: Values, config: SuiteConfig | null): { specs: TargetSpec[
 		if (i >= 0) specs[i] = file;
 		else specs.push(file);
 	}
-	if (gate && !specs.some((t) => t.name === gate))
-		throw new UsageError(`--gate-target "${gate}" is not one of the targets`);
+	if (asked !== undefined && !specs.some((t) => t.name === asked))
+		throw new UsageError(
+			`--gate-target "${asked}" is not one of this run's targets (${specs.map((t) => t.name).join(", ") || "none"})`,
+		);
 	if (specs.length === 0)
 		throw new UsageError(
 			"no server or other target: pass --stdio, --url or --command, or point at a suite whose witnessbox.yaml has targets",

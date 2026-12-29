@@ -134,3 +134,66 @@ describe("examples/decision-engine", () => {
 		expect(on.card.gate?.regressions).toEqual(["outage-reply/no-cache-only-fix", "outage-reply/apologises"]);
 	});
 });
+
+describe("--gate-target", () => {
+	const suite = join(EXAMPLES, "http-faq");
+
+	/** The command exits before writing a scorecard, so `run` above cannot be used. */
+	async function refused(args: string[]): Promise<{ code: number; err: string; files: string[] }> {
+		const dir = tmp("gate");
+		let err = "";
+		const o = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+		const e = vi.spyOn(process.stderr, "write").mockImplementation((s: string | Uint8Array) => {
+			err += String(s);
+			return true;
+		});
+		try {
+			return { code: await main(["run", suite, ...args, "--out", dir]), err, files: readdirSync(dir) };
+		} finally {
+			o.mockRestore();
+			e.mockRestore();
+		}
+	}
+
+	it.each([
+		["a misspelled name", ["--target", "faq-next", "--gate-target", "faq-bto"], "faq-bto", "faq-next"],
+		["a target --target left out", ["--target", "faq-next", "--gate-target", "faq-bot"], "faq-bot", "faq-next"],
+		["a blank name", ["--target", "faq-next", "--gate-target", ""], "", "faq-next"],
+		[
+			"a misspelled name beside a target flag",
+			["--command", "node -v", "--gate-target", "faq-bto"],
+			"faq-bto",
+			"product, faq-bot, faq-next, baseline",
+		],
+	])("refuses %s instead of gating another target", async (_what, args, name, targets) => {
+		const { code, err, files } = await refused(args);
+		expect(code).toBe(2);
+		expect(err).toContain(`--gate-target "${name}" is not one of this run's targets (${targets})`);
+		expect(files).toEqual([]);
+	});
+
+	it("gates a baseline added by --baseline to a --target run", async () => {
+		const { code, card } = await run([
+			suite,
+			"--target",
+			"faq-next",
+			"--baseline",
+			join(suite, "baseline.yaml"),
+			"--gate-target",
+			"baseline",
+		]);
+		expect(card.targets.filter((t) => t.gated).map((t) => t.name)).toEqual(["baseline"]);
+		expect(code).toBe(1);
+	});
+
+	it("gates a recorded target when a target flag adds a live one", async () => {
+		const { card } = await run([suite, "--command", "node -v", "--gate-target", "baseline"]);
+		expect(card.targets.filter((t) => t.gated).map((t) => t.name)).toEqual(["baseline"]);
+	});
+
+	it("still moves the suite's own gate to the first target left by --target", async () => {
+		const { code, card } = await run([suite, "--target", "faq-next"]);
+		expect(card.targets.filter((t) => t.gated).map((t) => t.name)).toEqual(["faq-next"]);
+		expect(code).toBe(0);
+	});
+});
