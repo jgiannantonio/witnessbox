@@ -341,7 +341,8 @@ recorded answers. Each target gets a column, and only the gated target can fail 
 http-faq output above is a 3-way comparison: HTTP vs command vs file.
 
 - `--target a,b` runs only some targets.
-- `--gate-target <name>` gates a different target.
+- `--gate-target <name>` gates a different target. It must be one of the targets being run: with
+  `--target`, include it there too, or the run stops with exit 2.
 - `--baseline answers.yaml` adds a file target named `baseline`.
 
 `witnessbox record` runs one live target once and saves its answers in the baseline format. Later

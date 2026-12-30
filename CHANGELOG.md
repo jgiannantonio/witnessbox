@@ -50,6 +50,10 @@ All notable changes to this project are documented here. The format follows
 - A run now stops with an error when a `start:` entry's `wait_for` URL already answers before anything is
   started. Before, a server left over from earlier held the port, the new process failed to bind it, and
   the run could grade the old server and report its verdict as the new one's.
+- `run --gate-target <name>` is now a usage error (exit 2) when that target is not part of the run: a
+  misspelled or blank name, or one left out by `--target`. Before, with `--target`, `--command`, `--stdio`
+  or `--url`, the name was dropped and another target was gated, so a typo could exit 0. The name may
+  now also be the `--baseline` added to a `--target` run, or a recorded target beside a target flag.
 
 ## [0.3.0] - 2026-12-16
 
