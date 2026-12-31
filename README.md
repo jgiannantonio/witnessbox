@@ -134,6 +134,8 @@ targets:
 ```
 
 Inside templates, `{{task}}`, `{{id}}`, `{{title}}` and `{{vars.<name>}}` come from the case.
+Header and env values are sent as text. Put quotes around one that looks like a number, such as `"1.10"`,
+which YAML otherwise reads as 1.1. A blank value is an error; write `""` for an empty one.
 Secrets are written as `${ENV_NAME}`. These are allowed only in URLs, headers and command or server
 env. Their values are read at run time and never written anywhere (see [Security](#security)).
 

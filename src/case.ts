@@ -560,15 +560,14 @@ function serverSpec(rawServer: unknown, where: string, baseDir: string, keys: Ke
 		const args = s["args"] ?? [];
 		if (!Array.isArray(args) || args.some((a) => typeof a !== "string"))
 			throw new SpecError(`${where}.stdio: args must be a list of strings`);
-		const env = s["env"];
-		if (env !== undefined && !isObj(env)) throw new SpecError(`${where}.stdio: env must be a mapping`);
+		const env = strMap(s["env"], `${where}.stdio.env`);
 		const cwd = str(s, "cwd", `${where}.stdio`, false);
 		return {
 			kind: "stdio",
 			command,
 			args: args as string[],
 			cwd: cwd ? resolve(baseDir, cwd) : baseDir,
-			...(env ? { env: Object.fromEntries(Object.entries(env).map(([k, v]) => [k, String(v)])) } : {}),
+			...(env ? { env } : {}),
 		};
 	}
 	if (isObj(raw["http"])) {
@@ -576,22 +575,33 @@ function serverSpec(rawServer: unknown, where: string, baseDir: string, keys: Ke
 		const url = str(h, "url", `${where}.http`) as string;
 		if (!/^https?:\/\//.test(url)) throw new SpecError(`${where}.http: url must start with http(s)://`);
 		const bearerEnv = str(h, "bearer_env", `${where}.http`, false);
-		const headers = h["headers"];
-		if (headers !== undefined && !isObj(headers)) throw new SpecError(`${where}.http: headers must be a mapping`);
+		const headers = strMap(h["headers"], `${where}.http.headers`);
 		return {
 			kind: "http",
 			url,
 			...(bearerEnv ? { bearerEnv } : {}),
-			...(headers ? { headers: Object.fromEntries(Object.entries(headers).map(([k, v]) => [k, String(v)])) } : {}),
+			...(headers ? { headers } : {}),
 		};
 	}
 	throw new SpecError(`${where}: server must have either stdio or http`);
 }
 
+/**
+ * Header or env values as text. String() turns any value into something, so a blank would be sent as
+ * "null", a mapping as "[object Object]" and a long numeric id with its last digits rounded off.
+ */
 function strMap(v: unknown, where: string): Record<string, string> | undefined {
 	if (v === undefined) return undefined;
 	if (!isObj(v)) throw new SpecError(`${where} must be a mapping`);
-	return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x)]));
+	const out: Record<string, string> = {};
+	for (const [k, x] of Object.entries(v)) {
+		if (x === null) throw new SpecError(`${where}.${k} is blank; give it a value, or write "" to send an empty one`);
+		if (typeof x === "object") throw new SpecError(`${where}.${k} must be text, not a list or a mapping`);
+		if (typeof x === "number" && Number.isInteger(x) && !Number.isSafeInteger(x))
+			throw new SpecError(`${where}.${k} is too long to read as a number without losing digits; put it in quotes`);
+		out[k] = String(x);
+	}
+	return out;
 }
 
 function strList(v: unknown, where: string): string[] {
