@@ -457,6 +457,31 @@ describe("target config", () => {
 		bad({ name: "x", command: { argv: ["{{task}}"] } }, /argv\[0\]/);
 	});
 
+	// Every place a header or env mapping can be written: the same values are good or bad in each.
+	const places: Array<[string, (values: unknown) => unknown]> = [
+		["http headers", (v) => ({ name: "x", http: { url: "https://x.test", headers: v } })],
+		["command env", (v) => ({ name: "x", command: { argv: ["a"], env: v } })],
+		["MCP stdio env", (v) => ({ name: "x", mcp: { stdio: { command: "a", env: v } } })],
+		["MCP http headers", (v) => ({ name: "x", mcp: { http: { url: "https://x.test", headers: v } } })],
+	];
+
+	it.each(places)("refuses %s values that would not be sent as written", (_place, target) => {
+		const bad = (value: unknown, re: RegExp) => {
+			expect(() => parseTarget(target({ KEY: value }), "w", dir)).toThrow(SpecError);
+			expect(() => parseTarget(target({ KEY: value }), "w", dir)).toThrow(re);
+		};
+		bad(null, /KEY is blank/);
+		bad(["a", "b"], /KEY must be text/);
+		bad({ a: 1 }, /KEY must be text/);
+		bad(Number("12345678901234567890"), /KEY is too long/);
+		expect(() => parseTarget(target(["a"]), "w", dir)).toThrow(/must be a mapping/);
+	});
+
+	it.each(places)("sends %s text, numbers and booleans as text", (_place, target) => {
+		const parsed = JSON.stringify(parseTarget(target({ A: "t", B: 5, C: 1.5, D: true, E: "" }), "w", dir));
+		expect(parsed).toContain('{"A":"t","B":"5","C":"1.5","D":"true","E":""}');
+	});
+
 	it("loads a targets suite, and the server/baseline shorthand as product + baseline", () => {
 		const d = tmp("cfg");
 		writeFileSync(join(d, "answers.yaml"), "label: L\nanswers: {}\n");

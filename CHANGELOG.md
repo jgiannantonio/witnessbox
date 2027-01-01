@@ -19,6 +19,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A blank header or env value in `witnessbox.yaml` (`X-Tenant:` with nothing after it) is now an error when
+  the suite loads, and so is a list or a mapping. Before, they were sent as the text `null`, `a,b` or
+  `[object Object]`. A whole number too long to keep every digit (an unquoted account id, say) is an error
+  too; it was sent rounded. Write `""` for a value that is meant to be empty. This covers `headers` and
+  `env` for every target, `start` and `http_judge`.
 - A secret containing `"`, `\`, `&`, `<`, `>` or `'` (a password, say) is now redacted where it is
   written escaped: in transcripts, saved responses and `scorecard.json` (JSON strings) and in the
   `--html` scorecard. Before, only the verbatim value was masked, so the escaped form reached saved
