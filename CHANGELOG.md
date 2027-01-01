@@ -59,6 +59,10 @@ All notable changes to this project are documented here. The format follows
   misspelled or blank name, or one left out by `--target`. Before, with `--target`, `--command`, `--stdio`
   or `--url`, the name was dropped and another target was gated, so a typo could exit 0. The name may
   now also be the `--baseline` added to a `--target` run, or a recorded target beside a target flag.
+- A secret whose env value has whitespace around it (a token pasted or read from a file with its final
+  newline) is now redacted where it appears without that whitespace. `fetch` drops the whitespace from a
+  header, so a server that repeated the key it was sent put the whole token in the saved response, and
+  the check that refuses a run directory holding a secret did not see it either.
 
 ## [0.3.0] - 2026-12-16
 

@@ -34,9 +34,18 @@ function secretForms(secret: string): [form: string, masked: string][] {
 	return forms;
 }
 
+/**
+ * Secrets as they can come back. An env value pasted or read from a file often ends in a newline, and
+ * `fetch` drops whitespace around a header value, so the server sees and may repeat the trimmed secret.
+ * Masking that also covers the untrimmed one. Under 4 characters there is too little to match on.
+ */
+function trimmedSecrets(secrets: readonly string[]): string[] {
+	return [...new Set(secrets.map((s) => s.trim()).filter((s) => s.length >= 4))];
+}
+
 export function makeRedactor(secrets: readonly string[]): Redactor {
 	// Longest first so a secret that contains another is masked whole.
-	const known = [...new Set(secrets.filter((s) => s && s.length >= 4))]
+	const known = trimmedSecrets(secrets)
 		.flatMap(secretForms)
 		.sort((a, b) => b[0].length - a[0].length);
 	return (text: string): string => {
@@ -56,5 +65,5 @@ export function secretsFromEnv(names: readonly string[], env: NodeJS.ProcessEnv 
 
 /** True when any known secret survives in the text, verbatim or JSON- or HTML-escaped. */
 export function containsSecret(text: string, secrets: readonly string[]): boolean {
-	return secrets.some((s) => s.length >= 4 && secretForms(s).some(([form]) => text.includes(form)));
+	return trimmedSecrets(secrets).some((s) => secretForms(s).some(([form]) => text.includes(form)));
 }
