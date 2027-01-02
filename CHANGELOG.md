@@ -63,6 +63,10 @@ All notable changes to this project are documented here. The format follows
   newline) is now redacted where it appears without that whitespace. `fetch` drops the whitespace from a
   header, so a server that repeated the key it was sent put the whole token in the saved response, and
   the check that refuses a run directory holding a secret did not see it either.
+- An MCP server over HTTP that accepts `initialize` but answers a later request with 401 or 403 now blocks
+  the run (exit 3), as the README says. Before, only a rejected `initialize` did: when a server checks the
+  token on `tools/call`, or the token expired during the run, the refused calls were graded as the product's
+  answers, and the run could pass if no check read them. `probe` and `call` now exit 3 for it too.
 
 ## [0.3.0] - 2026-12-16
 

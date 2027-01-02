@@ -2,7 +2,7 @@
  * End-to-end: the real example stdio server, a real Streamable HTTP server, and the CLI entry.
  * Everything runs locally; no network beyond 127.0.0.1 and no paid API.
  */
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -237,6 +237,41 @@ describe("Streamable HTTP with a bearer token from the environment", () => {
 				{ env: { WB_TEST_TOKEN: "wrong-token" } },
 			),
 		).rejects.toThrow(BlockedError);
+	});
+
+	it("is BLOCKED when the server accepts initialize but rejects the credential on a later request", async () => {
+		process.env["WB_TEST_TOKEN"] = TOKEN;
+		const suite = tmp("late-401");
+		mkdirSync(join(suite, "cases"), { recursive: true });
+		writeFileSync(
+			join(suite, "witnessbox.yaml"),
+			`name: late\ntargets:\n  - name: product\n    mcp: { http: { url: "${http.url}", bearer_env: WB_TEST_TOKEN } }\n`,
+		);
+		writeFileSync(join(suite, "cases", "answer.json"), JSON.stringify(httpCase));
+		const flags = ["--url", http.url, "--bearer-env", "WB_TEST_TOKEN"];
+		try {
+			for (const status of [401, 403]) {
+				// The first call is answered, then the credential stops working.
+				http.rejectMethod({ method: "tools/call echo_auth", status });
+				const run = await capture(() => main(["run", suite, "--out", tmp("late-run")]));
+				expect(run.code).toBe(3);
+				expect(run.err).toContain(`BLOCKED: tools/call echo_auth was rejected with HTTP ${status}`);
+				expect(run.err).not.toContain(TOKEN);
+				const probe = await capture(() => main(["probe", ...flags, "--out", tmp("late-probe")]));
+				expect(probe.code).toBe(3);
+			}
+			http.rejectMethod({ method: "tools/list", status: 401 });
+			const list = await capture(() => main(["call", ...flags, "--transcript", tmp("late-list"), "--list"]));
+			expect(list.code).toBe(3);
+			expect(list.err).toContain("BLOCKED: tools/list was rejected with HTTP 401");
+
+			// Any other status is still the product failing, and is graded.
+			http.rejectMethod({ method: "tools/call", status: 500 });
+			expect((await capture(() => main(["run", suite, "--out", tmp("late-500")]))).code).toBe(1);
+		} finally {
+			http.rejectMethod(null);
+			delete process.env["WB_TEST_TOKEN"];
+		}
 	});
 
 	it("reports a thrown handler as a crash in the probe", async () => {

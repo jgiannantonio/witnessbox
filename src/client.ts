@@ -2,12 +2,13 @@
  * A thin MCP client session over stdio or Streamable HTTP, built on the official SDK.
  *
  * Every tool call returns a CallOutcome instead of throwing: a protocol error, a timeout or a
- * dropped connection is evidence to grade, not an exception to lose. The bearer token for HTTP
- * servers is read from a named env var and never stored on the outcome.
+ * dropped connection is evidence to grade, not an exception to lose. The exception is a rejected
+ * credential (HTTP 401 or 403), which blocks the run: it says nothing about the product's answers.
+ * The bearer token for HTTP servers is read from a named env var and never stored on the outcome.
  */
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { McpError } from "@modelcontextprotocol/sdk/types.js";
 import { BlockedError } from "./errors.js";
@@ -88,6 +89,16 @@ export function describeServer(spec: ServerSpec): string {
 	return spec.kind === "stdio" ? `stdio: ${[spec.command, ...(spec.args ?? [])].join(" ")}` : `http: ${spec.url}`;
 }
 
+/**
+ * Throw BlockedError when the server refused a request with HTTP 401 or 403. Many servers accept
+ * `initialize` from anyone and check the credential only on later requests, and a token can expire
+ * partway through a run. The response body is left out of the message: it may repeat the token.
+ */
+function blockIfRejected(err: unknown, request: string, server: string): void {
+	if (err instanceof StreamableHTTPError && (err.code === 401 || err.code === 403))
+		throw new BlockedError(`${request} was rejected with HTTP ${err.code} (${server})`);
+}
+
 export class McpSession {
 	private closed = false;
 	private stderrTail = "";
@@ -96,6 +107,7 @@ export class McpSession {
 		private readonly client: Client,
 		private readonly transport: Transport,
 		private readonly timeoutMs: number,
+		private readonly server: string,
 	) {}
 
 	static async open(spec: ServerSpec, opts: OpenOptions = {}): Promise<McpSession> {
@@ -125,7 +137,7 @@ export class McpSession {
 			});
 		}
 		const client = new Client({ name: CLIENT_NAME, version: CLIENT_VERSION });
-		const session = new McpSession(client, transport, timeoutMs);
+		const session = new McpSession(client, transport, timeoutMs, describeServer(spec));
 		client.onclose = () => {
 			session.closed = true;
 		};
@@ -159,12 +171,17 @@ export class McpSession {
 		return this.stderrTail;
 	}
 
-	/** The full tools/list result, following pagination cursors. */
+	/** The full tools/list result, following pagination cursors. Throws BlockedError on a rejected credential. */
 	async listTools(): Promise<{ tools: ToolInfo[] }> {
 		const tools: ToolInfo[] = [];
 		let cursor: string | undefined;
 		for (let page = 0; page < 100; page++) {
-			const res = await this.client.listTools(cursor ? { cursor } : {}, { timeout: this.timeoutMs });
+			const res = await this.client
+				.listTools(cursor ? { cursor } : {}, { timeout: this.timeoutMs })
+				.catch((err: unknown) => {
+					blockIfRejected(err, "tools/list", this.server);
+					throw err;
+				});
 			tools.push(...(res.tools as ToolInfo[]));
 			cursor = res.nextCursor;
 			if (!cursor) break;
@@ -172,6 +189,7 @@ export class McpSession {
 		return { tools };
 	}
 
+	/** One tool call. Every failure is an outcome, except a rejected credential, which throws BlockedError. */
 	async callTool(tool: string, args: Record<string, unknown>): Promise<CallOutcome> {
 		const started = performance.now();
 		try {
@@ -193,6 +211,7 @@ export class McpSession {
 				...viewsOf(content, structured),
 			};
 		} catch (err) {
+			blockIfRejected(err, `tools/call ${tool}`, this.server);
 			const code = err instanceof McpError ? err.code : null;
 			const message = err instanceof Error ? err.message : String(err);
 			return {
