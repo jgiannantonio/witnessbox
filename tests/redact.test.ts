@@ -1,10 +1,11 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { renderHtml } from "../src/html.js";
 import { containsSecret, makeRedactor } from "../src/redact.js";
-import { assertNoLeaks } from "../src/runner.js";
+import { assertNoLeaks, runSuite } from "../src/runner.js";
+import { json, startPlainServer } from "./helpers/plain-http.js";
 
 // A password-style secret with every character JSON or HTML would escape.
 const SECRET = `pa"ss\\w&rd<>'x`;
@@ -63,6 +64,68 @@ describe("redaction of escaped secrets", () => {
 	it("still masks plain secrets and short ones as before", () => {
 		expect(makeRedactor(["s3cr3t-token-value"])('{"t":"s3cr3t-token-value"}')).toBe('{"t":"s3cr…"}');
 		expect(makeRedactor(['a"bc'])('{"t":"a\\"bc"}')).toBe('{"t":"****"}');
+	});
+});
+
+describe("a secret with whitespace around it", () => {
+	const PASTED = "s3cr3t-token-value\n";
+
+	it("is masked where it comes back without the whitespace, and where it does not", () => {
+		const redact = makeRedactor([PASTED]);
+		expect(redact("your key is s3cr3t-token-value.")).toBe("your key is s3cr….");
+		expect(redact(JSON.stringify({ key: PASTED }))).toBe('{"key":"s3cr…\\n"}');
+		expect(containsSecret("your key is s3cr3t-token-value.", [PASTED])).toBe(true);
+	});
+
+	it("leaves ordinary text alone when the value is only whitespace", () => {
+		const text = '{\n    "indented": true\n}';
+		expect(makeRedactor(["    "])(text)).toBe(text);
+		expect(containsSecret(text, ["    "])).toBe(false);
+	});
+
+	it("never reaches saved output when a server repeats the header it was sent", async () => {
+		const server = await startPlainServer((req, res) => json(res, 200, { answer: `key ${req.headers["x-api-key"]}` }));
+		const dir = mkdtempSync(join(tmpdir(), "wb-echo-"));
+		try {
+			const card = await runSuite({
+				suite: "echo",
+				cases: [
+					{
+						id: "echo",
+						title: "Echo",
+						task: "What is my key?",
+						calls: [],
+						checks: [
+							{
+								id: "answers",
+								fact: "It answers.",
+								source: { url: "https://example.org/", as_of: "2026-12-01" },
+								grader: { type: "contains", value: "key" },
+							},
+						],
+					},
+				],
+				targets: [
+					{
+						name: "product",
+						kind: "http",
+						request: { url: server.url, method: "GET", headers: { "X-Api-Key": "${WB_KEY}" } },
+					},
+				],
+				outDir: dir,
+				env: { WB_KEY: PASTED },
+				now: new Date("2026-12-10T00:00:00Z"),
+			});
+			expect(card.cases[0]?.status).toBe("PASS");
+			expect(server.seen[0]?.headers["x-api-key"]).toBe("s3cr3t-token-value");
+			const saved = readdirSync(join(dir, "responses")).map((f) => readFileSync(join(dir, "responses", f), "utf8"));
+			expect(saved.join()).toContain("key s3cr…");
+			expect(saved.join()).not.toContain("s3cr3t-token-value");
+			expect(() => assertNoLeaks(dir, [PASTED])).not.toThrow();
+		} finally {
+			await server.close();
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });
 
