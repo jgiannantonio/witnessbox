@@ -169,8 +169,8 @@ targets:
         headers: { X-Tenant: "${MY_TENANT}" }
 ```
 
-If the token is missing or rejected, the run stops as BLOCKED (exit 3). It is never scored as a
-failure.
+If the token is missing or rejected (HTTP 401 or 403, when connecting or on any later call), the run
+stops as BLOCKED (exit 3). It is never scored as a failure.
 
 ### Any HTTP API (REST, RAG, chatbot)
 
